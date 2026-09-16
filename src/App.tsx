@@ -130,6 +130,19 @@ export function App() {
     setHistory([]);
     setOutput(undefined);
   }
+  function selectProposal(id: string) {
+    setSelected(id);
+    if (window.matchMedia("(max-width: 680px)").matches) {
+      requestAnimationFrame(() => {
+        document.querySelector<HTMLElement>(".inspector")?.scrollIntoView({
+          block: "start",
+          behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
+            ? "instant"
+            : "smooth",
+        });
+      });
+    }
+  }
   function reset() {
     engine.current?.close();
     engine.current = new Engine();
@@ -663,7 +676,7 @@ export function App() {
                                 <td>
                                   <button
                                     className="row-title"
-                                    onClick={() => setSelected(p.id)}
+                                    onClick={() => selectProposal(p.id)}
                                     aria-pressed={chosen?.id === p.id}
                                   >
                                     <span className="code">{p.target.code || "—"}</span>
@@ -684,7 +697,7 @@ export function App() {
                                   <button
                                     className="icon-button"
                                     aria-label={`Examiner ${p.target.description}`}
-                                    onClick={() => setSelected(p.id)}
+                                    onClick={() => selectProposal(p.id)}
                                   >
                                     <ChevronRight size={16} />
                                   </button>
