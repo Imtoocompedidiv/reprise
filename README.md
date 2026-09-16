@@ -4,7 +4,7 @@
 
 Un outil de reprise de chiffrage pour les entreprises qui reçoivent une nouvelle version d’un bordereau Excel en cours de consultation. Reprise rapproche **l’ancien modèle, l’offre chiffrée et le nouveau modèle**, fait arbitrer les changements, puis écrit les prix validés dans le fichier du client.
 
-[Ouvrir l’application](https://imtoocompedidiv.github.io/reprise/) · [Architecture](docs/architecture.md) · [Périmètre et sécurité](SECURITY.md) · [Contact](mailto:187574710+Imtoocompedidiv@users.noreply.github.com)
+[Ouvrir l’application](https://imtoocompedidiv.github.io/reprise/) · [Architecture](docs/architecture.md) · [Périmètre et sécurité](SECURITY.md) · [Contact](https://imtoocompedidiv.github.io/portfolio/#contact)
 
 ![Rapprochement de bordereaux dans Reprise](public/preview.png)
 

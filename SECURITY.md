@@ -18,4 +18,4 @@ Une empreinte permet de détecter une modification relativement à une empreinte
 
 Le dossier `.reprise`, le classeur exporté et le rapport peuvent contenir des prix et des noms de fichiers sensibles. Le dossier n’est pas chiffré. Rien n’est enregistré automatiquement dans IndexedDB ou localStorage ; fermer/recharger la page perd les données non sauvegardées.
 
-Pour signaler un problème, écrire à [JD](mailto:187574710+Imtoocompedidiv@users.noreply.github.com) avec un fichier minimal fictif et des étapes de reproduction. N’envoyez pas de bordereaux confidentiels sans accord préalable.
+Pour signaler un problème, écrire à [JD](https://imtoocompedidiv.github.io/portfolio/#contact) avec un fichier minimal fictif et des étapes de reproduction. N’envoyez pas de bordereaux confidentiels sans accord préalable.
