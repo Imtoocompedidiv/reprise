@@ -1,0 +1,4 @@
+dist
+node_modules
+public/examples
+coverage
