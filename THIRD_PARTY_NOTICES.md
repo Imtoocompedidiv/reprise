@@ -12,4 +12,4 @@ Les licences et notices des dépendances restent applicables à leurs composants
 
 Les [textes des licences distribuées](public/third-party-licenses.txt) sont inclus dans le site et restent disponibles dans `node_modules` après `npm ci`. Aucun composant tiers n’est présenté comme un algorithme ou une police développés pour ce projet.
 
-Le code applicatif de Reprise est publié pour consultation, sans licence générale de réutilisation à ce stade. Contact : JD.
+Le code applicatif de Reprise est publié pour consultation, sans licence générale de réutilisation à ce stade. Contact par le [portfolio](https://imtoocompedidiv.github.io/portfolio/#contact).

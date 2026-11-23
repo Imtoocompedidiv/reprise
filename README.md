@@ -94,4 +94,4 @@ Les données ne sont pas sauvegardées automatiquement. Le dossier `.reprise` co
 
 L’angle commercial visé est la reprise des bordereaux révisés par les PME de second œuvre et les bureaux d’études. Des outils d’import et de chiffrage existent déjà ; Reprise explore un périmètre précis, décrit dans la [note produit](docs/product.md). Aucun chiffre de clients ou de gain de temps n’est revendiqué sans terrain.
 
-Projet de **JD**. Code publié pour consultation ; aucune licence générale de réutilisation n’est accordée à ce stade. Les dépendances conservent leurs propres licences, répertoriées dans [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Code publié pour consultation ; aucune licence générale de réutilisation n’est accordée à ce stade. Les dépendances conservent leurs propres licences, répertoriées dans [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

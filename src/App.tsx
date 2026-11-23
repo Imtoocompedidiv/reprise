@@ -1083,7 +1083,7 @@ export function App() {
               <a href="https://github.com/Imtoocompedidiv/reprise" target="_blank" rel="noreferrer">
                 Documentation technique <ArrowRight size={14} />
               </a>
-              <a href="https://imtoocompedidiv.github.io/portfolio/#contact">Contacter JD</a>
+              <a href="https://imtoocompedidiv.github.io/portfolio/#contact">Prendre contact</a>
             </div>
           </div>
         </Modal>

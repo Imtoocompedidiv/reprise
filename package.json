@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "description": "Reprendre un chiffrage sur un bordereau Excel révisé, avec rapprochement à trois versions et export vérifié.",
-  "author": "JD",
+  "author": "Imtoocompedidiv",
   "license": "UNLICENSED",
   "scripts": {
     "dev": "vite --host 127.0.0.1",
