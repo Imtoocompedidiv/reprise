@@ -166,6 +166,33 @@ function weightedDiff(u: number, v: number, score: (i: number, j: number) => num
   return pairs.reverse();
 }
 
+/** Counts pairs of integers. A Map does the same with ten times the memory on large sheets. */
+class Tally {
+  #first = new Int32Array(0);
+  #second = new Int32Array(0);
+  #count = new Int32Array(0);
+
+  reserve(most: number) {
+    const size = 2 << Math.ceil(Math.log2(Math.max(8, most)));
+    [this.#first, this.#second, this.#count] = [new Int32Array(size), new Int32Array(size), new Int32Array(size)];
+  }
+  #find(first: number, second: number): number {
+    const last = this.#count.length - 1;
+    let at = mix(mix(first, 0x2545f491), second) & last;
+    while (this.#count[at] && (this.#first[at] !== first || this.#second[at] !== second)) at = (at + 1) & last;
+    return at;
+  }
+  add(first: number, second: number) {
+    const at = this.#find(first, second);
+    this.#first[at] = first;
+    this.#second[at] = second;
+    this.#count[at]++;
+  }
+  get(first: number, second: number): number {
+    return this.#count.length ? this.#count[this.#find(first, second)] : 0;
+  }
+}
+
 /** Compares rows of two grids, seen through a correspondence of their columns. */
 class RowReader {
   readonly a: Grid;
@@ -176,7 +203,7 @@ class RowReader {
   readonly back: Int32Array;
   readonly gone: Uint8Array;
   readonly values: Values;
-  readonly #frequency = new Map<number, number>();
+  readonly #frequency = new Tally();
   #rows = 0;
   readonly #words = new Map<number, Set<string>>();
 
@@ -233,24 +260,21 @@ class RowReader {
   }
   /** Counts how often each value appears in its column, to weigh rare values more. */
   weigh() {
-    if (this.#frequency.size) return;
+    if (this.#rows) return;
     this.#rows = this.a.used + this.b.used;
-    const count = (key: number) => this.#frequency.set(key, (this.#frequency.get(key) ?? 0) + 1);
-    for (let k = 0; k < this.ta.length; k++) if (this.ta[k]) count(this.#key(this.a.column[k], this.ta[k]));
-    for (let k = 0; k < this.tb.length; k++) if (this.tb[k]) count(this.#key(this.back[this.b.column[k]], this.tb[k]));
-  }
-  #key(column: number, token: number) {
-    return (token + 1073741824) * 16385 + column;
+    this.#frequency.reserve(this.ta.length + this.tb.length);
+    for (let k = 0; k < this.ta.length; k++) if (this.ta[k]) this.#frequency.add(this.a.column[k], this.ta[k]);
+    for (let k = 0; k < this.tb.length; k++) if (this.tb[k]) this.#frequency.add(this.back[this.b.column[k]], this.tb[k]);
   }
   /** Rare values identify a row better than common ones, and a sentence better than a word or a number. */
   #weight(column: number, token: number) {
-    const rarity = 1 + Math.log2((this.#rows + 1) / (this.#frequency.get(this.#key(column, token)) ?? 1));
+    const rarity = 1 + Math.log2((this.#rows + 1) / (this.#frequency.get(column, token) || 1));
     if (token < 0 || this.values.kinds[token] !== TEXT) return rarity / 2;
     const words = this.#split(token, this.values.data[token] as string).size;
     return rarity * Math.min(2, (1 + words) / 2);
   }
   frequency(column: number, token: number) {
-    return this.#frequency.get(this.#key(column, token)) ?? 0;
+    return this.#frequency.get(column, token);
   }
   /** From 0 to 1: weight of what two rows have in common over the weight of all they say. */
   similarity(i: number, j: number): number {

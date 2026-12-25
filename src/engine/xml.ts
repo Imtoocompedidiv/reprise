@@ -81,14 +81,16 @@ export const escapeAttribute = (text: string) =>
 
 const isSpace = (byte: number) => byte === 32 || byte === 10 || byte === 13 || byte === 9;
 
+export function startsWith(bytes: Uint8Array, at: number, needle: string): boolean {
+  let k = 0;
+  while (k < needle.length && bytes[at + k] === needle.charCodeAt(k)) k++;
+  return k === needle.length;
+}
 export function indexOf(bytes: Uint8Array, needle: string, from: number): number {
   const first = needle.charCodeAt(0);
-  for (let i = bytes.indexOf(first, from); i >= 0; i = bytes.indexOf(first, i + 1)) {
-    let k = 1;
-    while (k < needle.length && bytes[i + k] === needle.charCodeAt(k)) k++;
-    if (k === needle.length) return i;
-  }
-  return -1;
+  let i = bytes.indexOf(first, from);
+  while (i >= 0 && !startsWith(bytes, i, needle)) i = bytes.indexOf(first, i + 1);
+  return i;
 }
 
 /** Reads the start tag at `from`. The caller knows that a name follows the "<". */

@@ -5,7 +5,7 @@ import { type Grid, readGrid, readText } from "./grid.ts";
 import { Package, type Relation } from "./package.ts";
 import { Formats, Stylesheet } from "./styles.ts";
 import { Ints, Values } from "./values.ts";
-import { attribute, child, childrenOf, type Element, flag, indexOf, parse, parseElement, prefixed, readTag, textOf } from "./xml.ts";
+import { attribute, child, childrenOf, type Element, flag, indexOf, parse, parseElement, prefixed, readTag, startsWith, textOf } from "./xml.ts";
 
 /** What the workbooks of one merge share, so that equal things have equal numbers. */
 export class Context {
@@ -128,8 +128,10 @@ function readSheet(bytes: Uint8Array, shared: Int32Array, context: Context) {
     const tag = readTag(bytes, at);
     if (tag.local === "sheetData" && !data) {
       if (tag.to < 0) {
-        const end = indexOf(bytes, `</${tag.name}`, tag.open);
-        if (end < 0) throw new WorkbookError("xml", "unterminated sheet");
+        // Looked for from the end, where little separates it from the last byte.
+        let end = bytes.lastIndexOf(60);
+        while (end > tag.open && !startsWith(bytes, end, `</${tag.name}`)) end = bytes.lastIndexOf(60, end - 1);
+        if (end < tag.open) throw new WorkbookError("xml", "unterminated sheet");
         tag.close = end;
         tag.to = bytes.indexOf(62, end) + 1;
         grid = readGrid(bytes, tag.open, end, shared, context.values, context.formulas);

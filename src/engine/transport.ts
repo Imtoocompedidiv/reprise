@@ -150,13 +150,15 @@ export class Transport {
 export function writeSlots(formulas: Formulas, id: number, slots: Int32Array): string {
   const text = formulas.texts[id];
   const before = formulas.slots(id);
-  let same = true;
-  for (let k = 0; same && k < slots.length; k++) same = slots[k] === before[k];
-  if (same) return text;
+  const isSame = (from: number, to: number) => {
+    for (let k = from; k < to; k++) if (slots[k] !== before[k]) return false;
+    return true;
+  };
+  if (isSame(0, slots.length)) return text;
   let out = "", from = 0;
   lex(text).references.forEach((r, n) => {
     const at = n * STRIDE;
-    if (slots.subarray(at, at + STRIDE).every((v, k) => v === before[at + k])) return;
+    if (isSame(at, at + STRIDE)) return;
     out += text.slice(from, r.from) + writeSlot(formulas, slots, at, text.slice(r.from, r.body), before);
     from = r.to;
   });
