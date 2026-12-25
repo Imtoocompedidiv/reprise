@@ -234,7 +234,8 @@ def main():
                     for side in ("base", "a", "b", "expected"):
                         (work / f"{name}-{side}.xlsx").unlink(missing_ok=True)
         subprocess.run(["node", str(pathlib.Path(__file__).parent / "support" / "merge-folder.ts"), str(work)], check=True)
-        # The merged files go through LibreOffice too, so that the two files to compare are written by the same hand.
+        # Both files to compare are opened and saved once more, so that what LibreOffice alters on the way
+        # in or out, it alters in both.
         for name, (label, *_) in labels.items():
             merged = work / f"{name}-merged.xlsx"
             if not merged.exists():
@@ -242,17 +243,18 @@ def main():
                 continue
             try:
                 with office.working(180) as desktop:
-                    document = load(desktop, merged)
-                    save(document, work / f"{name}-again.xlsx")
-                    document.close(True)
+                    for before, after in ((merged, "again"), (work / f"{name}-expected.xlsx", "wanted")):
+                        document = load(desktop, before)
+                        save(document, work / f"{name}-{after}.xlsx")
+                        document.close(True)
             except Exception as problem:
                 problems.append(f"{label}: LibreOffice does not open the merged file: {str(problem)[:100]}")
     finally:
         office.stop()
 
     for name, (label, title, edits) in labels.items():
-        again, expected = work / f"{name}-again.xlsx", work / f"{name}-expected.xlsx"
-        if not again.exists():
+        again, expected = work / f"{name}-again.xlsx", work / f"{name}-wanted.xlsx"
+        if not expected.exists():
             continue
         wrong = []
         for what, values in (("formula", False), ("value", True)):

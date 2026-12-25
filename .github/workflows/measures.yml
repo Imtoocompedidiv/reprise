@@ -1,0 +1,24 @@
+# The figures of the README. They take longer than a check and depend on tools made by others, so they run
+# when their scripts change, or on demand.
+name: measures
+on:
+  workflow_dispatch:
+  push:
+    paths: [scripts/benchmark.ts, scripts/compare.ts, tests/support/large.ts, tests/support/cases.ts, .github/workflows/measures.yml]
+permissions: { contents: read }
+jobs:
+  size:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24 }
+      - run: node scripts/benchmark.ts 1000 10000 50000 100000
+  others:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24 }
+      - run: pip install --user --break-system-packages xlgit==0.1.1 && npm install --global daff@1.4.2
+      - run: node scripts/compare.ts 400
