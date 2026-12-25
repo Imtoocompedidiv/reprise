@@ -6,7 +6,7 @@ import { A, B } from "./merge.ts";
 import { linkTarget, type Piece, routeOf } from "./plan.ts";
 import { type Range, writeRange } from "./refs.ts";
 import { rewrite } from "./rewrite.ts";
-import { transplant } from "./transplant.ts";
+import { relationAttribute, transplant } from "./transplant.ts";
 import { prefixOf, type Strings, writeColumns, writeData } from "./write-cells.ts";
 import { type PartsTarget, writeDrawing, writeNotes, writeTables } from "./write-parts.ts";
 import { attribute, childrenOf, concat, Edits, type Element, encode, escapeAttribute, prefixed } from "./xml.ts";
@@ -19,7 +19,6 @@ const ORDER = [
   "ignoredErrors", "smartTags", "drawing", "legacyDrawing", "legacyDrawingHF", "drawingHF", "picture", "oleObjects", "controls",
   "webPublishItems", "tableParts", "extLst",
 ];
-const RELATIONS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 
 export interface SheetWriter extends PartsTarget {
   calculation: Calculation;
@@ -44,8 +43,7 @@ export async function writeSheet(target: SheetWriter): Promise<{ bytes: Uint8Arr
   };
   const putList = (name: string, items: string[], counted = true) =>
     put(name, items.length ? `<${p}${name}${counted ? ` count="${items.length}"` : ""}>${items.join("")}</${p}${name}>` : "");
-  const declared = root.attributes.find((a) => a.name.startsWith("xmlns:") && a.value === RELATIONS)?.name.slice(6);
-  const related = (id: string) => (declared ? ` ${declared}:id="${id}"` : ` xmlns:r="${RELATIONS}" r:id="${id}"`);
+  const related = (id: string) => relationAttribute(root, id);
 
   const data = writeData(target);
   done.add("sheetData").add("dimension");
@@ -74,6 +72,7 @@ export async function writeSheet(target: SheetWriter): Promise<{ bytes: Uint8Arr
     if (element && rewrite(moved, element, routeOf(merge, s, B)!)) {
       // The settings of the printer stay with the workbook they came with.
       for (const a of element.attributes) if (a.name.endsWith(":id")) moved.set(element, a.name, undefined);
+      if (name === "sheetViews") selectLike(get(name), moved, element);
       markup = transplant(moved.markup(element), theirs.root, root);
     }
     if (!name.startsWith("ext:")) {
@@ -100,7 +99,7 @@ export async function writeSheet(target: SheetWriter): Promise<{ bytes: Uint8Arr
       for (const a of e.attributes) if (a.name.endsWith(":id")) edits.set(e, a.name, undefined);
     } else if (foreign && e.local === "sheetViews") {
       // Two sheets selected together would both receive what is typed in one.
-      for (const view of e.children) edits.set(view, "tabSelected", undefined);
+      selectLike(undefined, edits, e);
       rewrite(edits, e, route);
     } else if (foreign && /\b\w+:(id|embed)="/.test(new TextDecoder().decode(bytes.subarray(e.from, e.to)))) {
       edits.remove(e);
@@ -111,6 +110,12 @@ export async function writeSheet(target: SheetWriter): Promise<{ bytes: Uint8Arr
     } else if (!rewrite(edits, e, route)) edits.remove(e);
   }
   return { bytes: edits.empty && !foreign ? undefined : edits.apply(), formulasMoved: !!data?.formulasMoved };
+}
+
+/** The sheet selected in the result is the one that was in A, whoever set the panes. */
+function selectLike(mine: Element | undefined, edits: Edits, views: Element) {
+  const selected = mine?.children.map((v) => attribute(v, "tabSelected")).find(Boolean);
+  for (const view of views.children) edits.set(view, "tabSelected", selected);
 }
 
 /** Markup of a rule, for the cells that it covers in the result. */

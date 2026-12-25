@@ -4,7 +4,7 @@
  */
 import { A, B, type Merge, O } from "./merge.ts";
 import type { PackageDraft, Relation } from "./package.ts";
-import { type Note, type Notice, notesPart, type PlannedTable, routeOf, type SheetPlan } from "./plan.ts";
+import { type Note, type Notice, notesPart, type PlannedTable, routeAcross, routeOf, type SheetPlan, stay } from "./plan.ts";
 import { address, readRange, writeRange } from "./refs.ts";
 import type { Result, ResultSheet } from "./result.ts";
 import { moveCell, rewrite, type Route } from "./rewrite.ts";
@@ -77,11 +77,12 @@ export async function graft({ merge, draft }: PartsTarget, version: number, path
 interface Shape {
   element: Element;
   name: string;
-  /** Equal for two objects that look the same and are at the same place in the result. */
+  /** Equal for two objects that look the same and are at the same place, once moved. */
   state: string;
 }
-function readShapes(target: PartsTarget, v: number): { path: string; bytes: Uint8Array; root: Element; shapes: Shape[]; route: Route } | undefined {
-  const { merge, sheet } = target, s = sheet.merge, own = s.sheets[v], route = routeOf(merge, s, v);
+const linksOf = (shape: Element) => [...descendants(shape)].flatMap((e) => e.attributes.filter((a) => a.name.startsWith("r:")).map((a) => a.value));
+function readShapes({ merge, sheet }: PartsTarget, v: number, route: Route | undefined): { path: string; bytes: Uint8Array; root: Element; shapes: Shape[]; route: Route } | undefined {
+  const s = sheet.merge, own = s.sheets[v];
   const relation = own?.relations.find((r) => r.type === "drawing" && !r.external);
   if (!own || !route || !relation) return undefined;
   const { package: pack } = merge.books[merge.homeOf(s, v)];
@@ -102,7 +103,7 @@ function readShapes(target: PartsTarget, v: number): { path: string; bytes: Uint
   const shapes = after.flatMap((element, i): Shape[] => {
     const properties = [...descendants(element, "cNvPr")][0];
     if (!properties) return [];
-    const links = [...descendants(element)].flatMap((e) => e.attributes.filter((a) => a.name.startsWith("r:")).map((a) => digest(a.value)));
+    const links = linksOf(element).map(digest);
     const state = canonical(moved, element, (name) => name.startsWith("r:")) + links.join("\n");
     return [{ element: before[i], name: `${attribute(properties, "id")}:${attribute(properties, "name")}`, state }];
   });
@@ -113,7 +114,7 @@ function readShapes(target: PartsTarget, v: number): { path: string; bytes: Uint
 export async function writeDrawing(target: PartsTarget): Promise<string | undefined> {
   const { merge, draft, sheet, version, foreign, notices, path } = target, s = sheet.merge;
   if (foreign) {
-    const own = readShapes(target, version);
+    const own = readShapes(target, version, routeOf(merge, s, version));
     if (!own) return undefined;
     const to = await graft(target, version, own.path, own.route);
     const edits = new Edits(own.bytes);
@@ -121,9 +122,15 @@ export async function writeDrawing(target: PartsTarget): Promise<string | undefi
     draft.add(to, edits.apply(), merge.books[version].package.contentType(own.path));
     return draft.relate(path, "drawing", to);
   }
-  const [o, a, b] = [O, A, B].map((v) => readShapes(target, v));
+  const [o, a, b] = [O, A, B].map((v) => readShapes(target, v, routeOf(merge, s, v)));
   if (!a && !b) return undefined;
   const find = (list: typeof o, name: string) => list?.shapes.find((x) => x.name === name);
+  /** Objects that a side changed: compared with the base as it would look in the coordinates of that side. */
+  const changedBy = (v: 1 | 2) => {
+    const before = readShapes(target, O, routeAcross(merge, s, v)), now = readShapes(target, v, stay(merge, s.sheets[v]?.name ?? ""));
+    return (name: string) => find(before, name)?.state !== find(now, name)?.state;
+  };
+  const byA = changedBy(A), byB = changedBy(B);
   const edits = a && new Edits(a.bytes);
   if (a) {
     moveAnchors(edits!, a.root, a.route);
@@ -139,13 +146,16 @@ export async function writeDrawing(target: PartsTarget): Promise<string | undefi
   if (both || !s.sheets[O])
     for (const name of new Set([...(o?.shapes ?? []), ...(b?.shapes ?? [])].map((x) => x.name))) {
       const [x, y, z] = [find(o, name), find(a, name), find(b, name)];
-      if (z?.state === x?.state || z?.state === y?.state) continue;
-      if (y?.state !== x?.state && !(z && !x)) {
+      if (!byB(name) || z?.state === y?.state) continue;
+      if (byA(name) && !(z && !x)) {
         notices.push({ code: "kept-a", about: `drawing ${name.slice(name.indexOf(":") + 1)}`, sheet: s.number });
         continue;
       }
       // Both sides may have given the same number to two new objects: both stay.
-      if (y && x) edits!.remove(y.element);
+      if (y && x) {
+        edits!.remove(y.element);
+        for (const id of linksOf(y.element)) if (!a!.shapes.some((other) => other !== y && linksOf(other.element).includes(id))) draft.unrelate(a!.path, id);
+      }
       if (z) wanted.push(z);
     }
   if (!wanted.length) {
@@ -181,30 +191,32 @@ export async function writeDrawing(target: PartsTarget): Promise<string | undefi
 
 // Notes ------------------------------------------------------------------------------------------------
 
-const SHAPE = /<v:shape\b[^]*?<\/v:shape>/g;
+/** Programs choose their own prefixes for VML. */
+const SHAPE = /<((?:\w+:)?)shape\b[^]*?<\/\1shape>/g;
 const cellOf = (shape: string) => {
-  const row = /<x:Row>\s*(\d+)\s*<\/x:Row>/.exec(shape), column = /<x:Column>\s*(\d+)\s*<\/x:Column>/.exec(shape);
+  const row = /<(?:\w+:)?Row>\s*(\d+)/.exec(shape), column = /<(?:\w+:)?Column>\s*(\d+)/.exec(shape);
   return row && column ? { row: Number(row[1]) + 1, column: Number(column[1]) + 1 } : undefined;
 };
 function placeShape(shape: string, row: number, column: number): string {
   const from = cellOf(shape)!;
   if (from.row === row && from.column === column) return shape;
   return shape
-    .replace(/(<x:Row>)[^<]*/, `$1${row - 1}`)
-    .replace(/(<x:Column>)[^<]*/, `$1${column - 1}`)
-    .replace(/(<x:Anchor>)([^<]*)/, (_, tag, list: string) => {
+    .replace(/(<(?:\w+:)?Row>)[^<]*/, `$1${row - 1}`)
+    .replace(/(<(?:\w+:)?Column>)[^<]*/, `$1${column - 1}`)
+    .replace(/(<(?:\w+:)?Anchor>)([^<]*)/, (_, tag, list: string) => {
       const n = list.split(",").map(Number);
       for (const i of [0, 4]) n[i] = Math.max(0, n[i] + column - from.column);
       for (const i of [2, 6]) n[i] = Math.max(0, n[i] + row - from.row);
       return tag + n.join(", ");
     });
 }
+const VML_NAMES = 'xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel"';
 const newShape = (row: number, column: number, n: number) =>
-  `<v:shape id="_x0000_s${n}" type="#_x0000_t202" style="position:absolute;margin-left:80pt;margin-top:2pt;width:140pt;height:70pt;z-index:${n};visibility:hidden" fillcolor="#ffffe1" o:insetmode="auto">` +
+  `<v:shape ${VML_NAMES} id="_x0000_s${n}" type="#_x0000_t202" style="position:absolute;margin-left:80pt;margin-top:2pt;width:140pt;height:70pt;z-index:${n};visibility:hidden" fillcolor="#ffffe1" o:insetmode="auto">` +
   `<v:fill color2="#ffffe1"/><v:shadow on="t" color="black" obscured="t"/><v:path o:connecttype="none"/><v:textbox style="mso-direction-alt:auto"><div style="text-align:left"></div></v:textbox>` +
   `<x:ClientData ObjectType="Note"><x:MoveWithCells/><x:SizeWithCells/><x:Anchor>${column}, 15, ${Math.max(0, row - 2)}, 10, ${column + 2}, 31, ${row + 3}, 9</x:Anchor><x:AutoFill>False</x:AutoFill><x:Row>${row - 1}</x:Row><x:Column>${column - 1}</x:Column></x:ClientData></v:shape>`;
 const VML =
-  '<xml xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel"><o:shapelayout v:ext="edit"><o:idmap v:ext="edit" data="1"/></o:shapelayout>' +
+  `<xml ${VML_NAMES}><o:shapelayout v:ext="edit"><o:idmap v:ext="edit" data="1"/></o:shapelayout>` +
   '<v:shapetype id="_x0000_t202" coordsize="21600,21600" o:spt="202" path="m,l,21600r21600,l21600,xe"><v:stroke joinstyle="miter"/><v:path gradientshapeok="t" o:connecttype="rect"/></v:shapetype></xml>';
 
 /** Writes the notes of a sheet. Returns the relation to the drawing of their boxes when it is new. */
@@ -340,10 +352,10 @@ function editTable({ merge, result, sheet }: PartsTarget, table: PlannedTable, e
   const { source, range, columns } = table, { root, bytes } = source, s = sheet.merge;
   const route = routeOf(merge, s, table.version)!;
   edits.set(root, "ref", writeRange(range));
-  for (const e of root.children)
-    if (e.local === "autoFilter" || e.local === "sortState") {
-      if (!rewrite(edits, e, route)) edits.remove(e);
-    }
+  for (const e of root.children) {
+    const filtered = e.local === "autoFilter" ? { ...range, r2: range.r2 - (table.totals ? 1 : 0) } : undefined;
+    if ((filtered || e.local === "sortState") && !rewrite(edits, e, route, filtered)) edits.remove(e);
+  }
   const list = child(root, "tableColumns")!;
   // A column is called what its header says.
   const names = columns.map(({ element }, i) => {

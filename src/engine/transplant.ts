@@ -6,6 +6,13 @@ const DROPPED = /^(xr\d*|x14ac|x16r2|mc)$/;
 const prefix = (name: string) => (name.includes(":") ? name.slice(0, name.indexOf(":")) : "");
 const declaration = (root: Element, name: string): Attribute | undefined => root.attributes.find((a) => a.name === (name ? `xmlns:${name}` : "xmlns"));
 
+const RELATIONS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+/** The attribute that names a relation, with the prefix that the part declares or a declaration of its own. */
+export function relationAttribute(root: Element, id: string): string {
+  const declared = root.attributes.find((a) => a.name.startsWith("xmlns:") && a.value === RELATIONS)?.name.slice(6);
+  return declared ? ` ${declared}:id="${id}"` : ` xmlns:r="${RELATIONS}" r:id="${id}"`;
+}
+
 /**
  * `markup` comes from a part whose root is `from` and goes into a part whose root is `to`. Prefixes that
  * the new part does not know, or uses for something else, are declared on the element itself.

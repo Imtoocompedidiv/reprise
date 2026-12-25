@@ -81,7 +81,7 @@ export interface Plan {
 
 /** Settings of a sheet that are taken whole, in the order of the schema. */
 export const SETTINGS = [
-  "sheetPr", "sheetFormatPr", "sheetProtection", "protectedRanges", "autoFilter", "sortState", "phoneticPr", "printOptions",
+  "sheetPr", "sheetViews", "sheetFormatPr", "sheetProtection", "protectedRanges", "autoFilter", "sortState", "phoneticPr", "printOptions",
   "pageMargins", "pageSetup", "headerFooter", "rowBreaks", "colBreaks",
 ];
 
@@ -93,12 +93,12 @@ export function routeOf(merge: Merge, s: SheetMerge, v: number): Route | undefin
 }
 
 /** The way from the base to a side, in the coordinates of that side. */
-function routeAcross(merge: Merge, s: SheetMerge, v: 1 | 2): Route | undefined {
+export function routeAcross(merge: Merge, s: SheetMerge, v: 1 | 2): Route | undefined {
   const transport = merge.across[v - 1], route = s.sheets[O] && transport.route(s.sheets[O].name);
   return route && { ...route, transport, formulas: merge.context.formulas };
 }
 /** A way that leads nowhere else: what is read through it stays where it is. */
-const stay = (merge: Merge, name: string): Route => ({
+export const stay = (merge: Merge, name: string): Route => ({
   from: name, to: name, rows: AxisMap.same(MAX_ROW), columns: AxisMap.same(MAX_COLUMN), transport: new Transport(merge.context.formulas, []), formulas: merge.context.formulas,
 });
 
@@ -389,11 +389,13 @@ function inMissing(s: SheetMerge, v: 1 | 2, covers: Cover<Piece>[]): Cover<Piece
   });
 }
 
+/** Where each person was looking: it changes at every visit and says nothing about the workbook. */
+const GLANCES = new Set(["tabSelected", "topLeftCell", "activePane", "zoomScale", "zoomScaleNormal", "zoomScalePageLayoutView", "zoomScaleSheetLayoutView"]);
 function movedCanonical(bytes: Uint8Array, element: Element, route: Route): string {
   const edits = new Edits(bytes);
   if (!rewrite(edits, element, route)) return "";
   const moved = edits.empty ? bytes.subarray(element.from, element.to) : edits.apply(element.from, element.to);
-  return canonical(moved, parse(moved), (name) => name === "r:id" || name.endsWith(":id") || name === "uid");
+  return canonical(moved, parse(moved), (name) => name === "r:id" || name.endsWith(":id") || name === "uid" || GLANCES.has(name), (e) => e.local === "selection");
 }
 
 export function linkTarget(sheet: Sheet, link: Element): string {

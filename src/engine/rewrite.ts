@@ -46,8 +46,11 @@ const moveFormula = (route: Route, text: string) => route.transport.text(route, 
 /** Lists that the schema does not allow to be empty. */
 const LISTS = new Set(["mergeCells", "dataValidations", "hyperlinks", "protectedRanges", "ignoredErrors", "cellWatches", "conditionalFormattings", "sparklines", "sparklineGroup", "sparklineGroups", "ext", "extLst"]);
 
-/** Rewrites the places named in an element. Returns false when nothing is left of what it was about. */
-export function rewrite(edits: Edits, element: Element, route: Route): boolean {
+/**
+ * Rewrites the places named in an element. Returns false when nothing is left of what it was about.
+ * `filtered` is the new range of a filter when it is already known: that of the table it belongs to.
+ */
+export function rewrite(edits: Edits, element: Element, route: Route, filtered?: Range): boolean {
   const { bytes } = edits;
   const get = (name: string) => attribute(element, name);
   const setText = (e: Element, text: string) => {
@@ -84,7 +87,7 @@ export function rewrite(edits: Edits, element: Element, route: Route): boolean {
     }
     case "autoFilter": case "sortState": {
       const range = readRange(get("ref") ?? "");
-      const after = range && moveRange(route, range);
+      const after = filtered ?? (range && moveRange(route, range));
       if (!range) return true;
       if (!after) return false;
       edits.set(element, "ref", writeRange(after));
@@ -110,13 +113,22 @@ export function rewrite(edits: Edits, element: Element, route: Route): boolean {
       break;
     }
     case "pane": {
-      if (get("state")?.startsWith("frozen"))
-        for (const [name, axis] of [["ySplit", route.rows], ["xSplit", route.columns]] as const) {
-          // The pane stays under the row it was under.
+      const cell = readRange(get("topLeftCell") ?? "");
+      if (!cell) return true;
+      const moved = readRange(moveCell(route, get("topLeftCell")!))!;
+      if (get("state")?.startsWith("frozen")) {
+        // The pane stays under the row it was under, and what scrolls starts after it.
+        const place = (name: string, axis: SheetRoute["rows"], top: number, to: number) => {
           const split = Number(get(name) ?? 0);
-          if (split) edits.set(element, name, String(axis.at(split) || split));
-        }
-      if (get("topLeftCell")) edits.set(element, "topLeftCell", moveCell(route, get("topLeftCell")!));
+          if (!split) return to;
+          const now = axis.at(split) || split;
+          edits.set(element, name, String(now));
+          return top === split + 1 ? now + 1 : Math.max(to, now + 1);
+        };
+        moved.r1 = moved.r2 = place("ySplit", route.rows, cell.r1, moved.r1);
+        moved.c1 = moved.c2 = place("xSplit", route.columns, cell.c1, moved.c1);
+      }
+      edits.set(element, "topLeftCell", writeRange(moved));
       return true;
     }
     case "selection": {

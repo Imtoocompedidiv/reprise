@@ -9,7 +9,7 @@ import { type Notice, routeOf } from "./plan.ts";
 import { address } from "./refs.ts";
 import { renumberExternals, Result, type ResultSheet } from "./result.ts";
 import { StyleWriter } from "./styles.ts";
-import { transplant } from "./transplant.ts";
+import { relationAttribute, transplant } from "./transplant.ts";
 import type { Workbook } from "./workbook.ts";
 import { Strings } from "./write-cells.ts";
 import type { PartsTarget } from "./write-parts.ts";
@@ -144,8 +144,7 @@ function writeBook(merge: Merge, result: Result, paths: Map<ResultSheet, { path:
     let number = r.merge.sheets[B]!.id;
     while (ids.has(number)) number++;
     ids.add(number);
-    const r1 = root.attributes.find((a) => a.name.startsWith("xmlns:") && a.value.endsWith("/officeDocument/2006/relationships"))?.name.slice(6) ?? "r";
-    return `<${p}sheet name="${escapeAttribute(r.merge.name)}" sheetId="${number}"${states[i] === "visible" ? "" : ` state="${states[i]}"`} ${r1}:id="${id}"/>`;
+    return `<${p}sheet name="${escapeAttribute(r.merge.name)}" sheetId="${number}"${states[i] === "visible" ? "" : ` state="${states[i]}"`}${relationAttribute(root, id)}/>`;
   };
   const entries = result.sheets.map(entry);
   if (!inPlace) {
@@ -184,7 +183,7 @@ function writeBook(merge: Merge, result: Result, paths: Map<ResultSheet, { path:
     }
   }
   if (externals.length) {
-    const element = child(root, "externalReferences"), markup = externals.map((id) => `<${p}externalReference xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:id="${id}"/>`).join("");
+    const element = child(root, "externalReferences"), markup = externals.map((id) => `<${p}externalReference${relationAttribute(root, id)}/>`).join("");
     if (element) edits.append(element, markup);
     else put("externalReferences", `<${p}externalReferences>${markup}</${p}externalReferences>`);
   }
