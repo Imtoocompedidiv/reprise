@@ -29,7 +29,7 @@ export interface Alignment {
 }
 
 /** What a cell says, for the purpose of recognising it: a constant, or the shape of a formula. */
-export function tokensOf(grid: Grid, formulas: Formulas): Int32Array {
+function tokensOf(grid: Grid, formulas: Formulas): Int32Array {
   return grid.content.map((c) => (c >= 0 ? c : -formulas.template(grid.formulas[-c - 1].id) - 1));
 }
 const mix = (h: number, v: number) => {

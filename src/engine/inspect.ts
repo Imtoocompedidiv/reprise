@@ -26,10 +26,10 @@ export function saidBy(merge: Merge, s: SheetMerge, row: number, column: number)
 }
 
 /** Address of an item of a sheet in the result, or in the version that still has it. */
-export function rowName(s: SheetMerge, item: number): string {
+function rowName(s: SheetMerge, item: number): string {
   return String(s.rows.place[item] || s.rows.items.o[item]);
 }
-export function columnLabel(s: SheetMerge, item: number): string {
+function columnLabel(s: SheetMerge, item: number): string {
   return columnName(s.columns.place[item] || s.columns.items.o[item]);
 }
 

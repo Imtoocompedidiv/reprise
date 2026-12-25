@@ -76,7 +76,7 @@ function sectionsOf(code: string): Section[] {
 const isDate = (s: Section) => s.tokens.some((t) => /^\[?[ymdhs]+$/.test(t));
 
 /** Text of a number in the General format, with as many digits as a cell of ordinary width shows. */
-export function plainNumber(n: number, { decimal }: Words): string {
+function plainNumber(n: number, { decimal }: Words): string {
   const size = Math.abs(n);
   const text = size !== 0 && (size >= 1e11 || size < 1e-9) ? n.toExponential(5).replace(/\.?0+e/, "e").replace("e", "E") : String(Number(n.toPrecision(11)));
   return text.replace(".", decimal);

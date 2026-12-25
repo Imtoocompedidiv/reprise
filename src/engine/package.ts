@@ -17,7 +17,7 @@ export interface Relation {
 const RELATION = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/";
 const isText = (name: string) => /\.(xml|rels|vml)$/i.test(name);
 
-export function relationsPath(path: string): string {
+function relationsPath(path: string): string {
   const slash = path.lastIndexOf("/") + 1;
   return `${path.slice(0, slash)}_rels/${path.slice(slash)}.rels`;
 }

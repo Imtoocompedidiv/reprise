@@ -59,7 +59,7 @@ function closing(text: string, from: number): number {
 
 const dollar = (sign: string | undefined, bit: number) => (sign ? bit : 0);
 
-export const SEPARATOR = "\u001f";
+const SEPARATOR = "\u001f";
 /**
  * Reads a formula into tokens. The first character of a token is its type: s reference, f function,
  * n name, 0 number, " string, e error, b boolean, x reference to another workbook, { array, or the
@@ -203,7 +203,7 @@ const STRENGTH: Record<string, number> = {
   "=": 1, "<>": 1, "<": 1, ">": 1, "<=": 1, ">=": 1, "&": 2, "+": 3, "-": 3, "*": 4, "/": 4, "^": 5, " ": 8, ":": 9,
 };
 
-export function parseTokens(tokens: string[]): Tree {
+function parseTokens(tokens: string[]): Tree {
   let i = 0, slot = 0;
   const operand = (): Tree => {
     const token = tokens[i++];

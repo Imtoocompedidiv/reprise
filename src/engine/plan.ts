@@ -80,7 +80,7 @@ export interface Plan {
 }
 
 /** Settings of a sheet that are taken whole, in the order of the schema. */
-export const SETTINGS = [
+const SETTINGS = [
   "sheetPr", "sheetViews", "sheetFormatPr", "sheetProtection", "protectedRanges", "autoFilter", "sortState", "phoneticPr", "printOptions",
   "pageMargins", "pageSetup", "headerFooter", "rowBreaks", "colBreaks",
 ];

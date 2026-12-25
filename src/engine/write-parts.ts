@@ -63,7 +63,7 @@ function moveAnchors(edits: Edits, root: Element, route: Route) {
 
 const COPIED = new Set(["image", "chart", "chartUserShapes", "chartStyle", "chartColorStyle", "chartEx", "diagramData", "diagramLayout", "diagramQuickStyle", "diagramColors", "diagramDrawing", "themeOverride", "hdphoto", "package", "printerSettings"]);
 /** Copies a part of another workbook and the parts it points to. Returns its new path. */
-export async function graft({ merge, draft }: PartsTarget, version: number, path: string, route: Route, done = new Map<string, string>()): Promise<string> {
+async function graft({ merge, draft }: PartsTarget, version: number, path: string, route: Route, done = new Map<string, string>()): Promise<string> {
   const known = done.get(path);
   if (known) return known;
   const pack = merge.books[version].package;

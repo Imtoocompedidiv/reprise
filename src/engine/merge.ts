@@ -1036,13 +1036,13 @@ export interface Content {
 }
 
 /** Format of a cell, inherited from its row or its column when the file does not mention the cell. */
-export function formatAt(book: Workbook, sheet: Sheet, k: number, row: number, column: number): number {
+function formatAt(book: Workbook, sheet: Sheet, k: number, row: number, column: number): number {
   if (k >= 0) return book.styles.format(sheet.grid.style[k]);
   const element = sheet.grid.rowElements.get(row);
   if (element && flag(element, "customFormat")) return book.styles.format(Number(attribute(element, "s") ?? 0));
   return book.styles.format(Number((columnElement(sheet, column) && attribute(columnElement(sheet, column)!, "style")) ?? 0));
 }
-export function columnElement(sheet: Sheet, column: number): Element | undefined {
+function columnElement(sheet: Sheet, column: number): Element | undefined {
   const columns = sheet.elements.find((e) => e.local === "cols");
   return columns?.children.find((c) => Number(attribute(c, "min")) <= column && column <= Number(attribute(c, "max")));
 }
