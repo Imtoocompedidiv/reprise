@@ -32,6 +32,9 @@ jobs:
       - run: /usr/bin/python3 tests/libreoffice.py random 300
   workbooks:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix: { check: [corpus.py check corpus patched, edits.py corpus edited 200] }
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -39,9 +42,7 @@ jobs:
       - run: npm ci
       - uses: ./.github/actions/libreoffice
       - run: /usr/bin/python3 tests/corpus.py fetch corpus
-      - run: /usr/bin/python3 -W ignore tests/corpus.py check corpus patched
-      - run: /usr/bin/python3 tests/edits.py corpus edited 200
-        if: always()
+      - run: /usr/bin/python3 -W ignore tests/${{ matrix.check }}
       - uses: actions/upload-artifact@v7
         if: failure()
         with: { name: edited, path: edited/*.xlsx, retention-days: 3 }
