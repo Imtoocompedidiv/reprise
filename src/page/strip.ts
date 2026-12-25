@@ -1,7 +1,7 @@
 /** The whole height of the sheet beside the grid: where each side changed something, where a conflict waits. */
 import { byId } from "./dom.ts";
 import type { Grid } from "./grid.ts";
-import { FROM_A, FROM_B, OPEN, QUIET } from "./protocol.ts";
+import { FROM_A, FROM_B, FROM_BOTH, OPEN, QUIET } from "./protocol.ts";
 
 const COLOURS = { a: "#a3243b", b: "#27457f", both: "#5b2a6e", open: "#f5c518", ink: "#1c2326", view: "#1c232614" };
 
@@ -32,16 +32,28 @@ export class Strip {
     const total = Math.max(tops.at(-1)!, box.clientHeight), at = (y: number) => (y / total) * height;
     context.fillStyle = COLOURS.view;
     context.fillRect(0, at(box.scrollTop), width, Math.max(8, at(box.clientHeight)));
-    // A on the left, B on the right: the side is read without the colour.
-    const half = width / 2;
-    const conflicts: number[] = [];
+    // A on the left, B on the right: the side is read without the colour. Where a pixel stands for many
+    // rows, its strength says how many of them changed.
+    const half = width / 2, conflicts: number[] = [];
+    const touched = [new Float32Array(height), new Float32Array(height), new Float32Array(height)], rows = Math.max(1, view.tones.length / height);
     view.tones.forEach((tone, line) => {
       if (tone === QUIET) return;
-      const y = at(tops[line]), h = Math.max(2, at(tops[line + 1]) - y);
-      if (tone === OPEN) return conflicts.push(y);
-      context.fillStyle = tone === (FROM_A | FROM_B) ? COLOURS.both : tone === FROM_A ? COLOURS.a : COLOURS.b;
-      context.fillRect(tone === FROM_B ? half : 1, y, tone === (FROM_A | FROM_B) ? width - 2 : half - 1, h);
+      const from = Math.min(height - 1, Math.floor(at(tops[line]))), to = Math.min(height - 1, Math.max(from, Math.ceil(at(tops[line + 1])) - 1));
+      if (tone === OPEN) conflicts.push(from);
+      else for (let y = from; y <= to; y++) touched[tone - 1][y]++;
     });
+    const draw = (side: number, colour: string, x: number, size: number) => {
+      context.fillStyle = colour;
+      touched[side - 1].forEach((count, y) => {
+        if (!count) return;
+        context.globalAlpha = Math.min(1, 0.25 + (count / rows) * 0.75);
+        context.fillRect(x, y, size, 1);
+      });
+    };
+    draw(FROM_A, COLOURS.a, 1, half - 1);
+    draw(FROM_B, COLOURS.b, half, half - 1);
+    draw(FROM_BOTH, COLOURS.both, 1, width - 2);
+    context.globalAlpha = 1;
     context.fillStyle = COLOURS.open;
     context.strokeStyle = COLOURS.ink;
     for (const y of conflicts) {

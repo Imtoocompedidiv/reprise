@@ -44,3 +44,39 @@ jobs:
         if: always()
       - run: /usr/bin/python3 tests/edits.py corpus edited 200
         if: always()
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with: { name: edited, path: edited/*.xlsx, retention-days: 3 }
+  page:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix: { browser: [chromium, firefox, webkit] }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npm run build
+      - run: npx playwright-core install --with-deps ${{ matrix.browser }}
+      - run: mkdir shots && npm run test:page -- ${{ matrix.browser }}
+        env: { SHOTS: shots }
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: { name: "page-${{ matrix.browser }}", path: shots, retention-days: 7 }
+  site:
+    needs: [engine, libreoffice, workbooks, page]
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions: { contents: read, pages: write, id-token: write }
+    environment: { name: github-pages, url: "${{ steps.pages.outputs.page_url }}" }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npm run build
+      - uses: actions/upload-pages-artifact@v5
+        with: { path: dist }
+      - id: pages
+        uses: actions/deploy-pages@v5

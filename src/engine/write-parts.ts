@@ -70,7 +70,7 @@ export async function graft({ merge, draft }: PartsTarget, version: number, path
   const to = draft.freePath(/\d*\.[^.]*$/.test(path) ? path : `${path}.bin`), type = pack.contentType(path);
   done.set(path, to);
   if (/chart/i.test(type) && path.endsWith(".xml")) draft.add(to, moveChart(pack.part(path), route), type);
-  else draft.copy(to, pack.entries.get(pack.spelling(path))!, type);
+  else draft.copy(to, pack.entry(path), type);
   for (const r of pack.relations(path)) {
     if (r.external) draft.relate(to, r.fullType, moveLink(r.target, route), true, r.id);
     else if (COPIED.has(r.type) && pack.has(r.target)) draft.relate(to, r.fullType, await graft({ merge, draft } as PartsTarget, version, r.target, route, done), false, r.id);
@@ -105,7 +105,7 @@ function readShapes({ merge, sheet }: PartsTarget, v: number, route: Route | und
       const shape = bare.apply();
       return canonical(shape, parse(shape));
     }
-    const { crc, size } = pack.entries.get(pack.spelling(r.target))!;
+    const { crc, size } = pack.entry(r.target);
     return `${crc}:${size}`;
   };
   const before = parse(bytes).children, after = parse(moved).children;

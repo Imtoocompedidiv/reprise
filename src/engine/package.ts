@@ -65,10 +65,15 @@ export class Package {
     if (!bytes) throw new WorkbookError("structure", path);
     return bytes;
   }
-  /** Bytes of any part, compressed ones included. */
-  async read(path: string): Promise<Uint8Array> {
+  /** Entry of a part that others refer to. */
+  entry(path: string): Entry {
     const entry = this.entries.get(this.spelling(path));
     if (!entry) throw new WorkbookError("structure", path);
+    return entry;
+  }
+  /** Bytes of any part, compressed ones included. */
+  async read(path: string): Promise<Uint8Array> {
+    const entry = this.entry(path);
     return this.#parts.get(entry.name) ?? unpack(entry);
   }
   relations(path: string): Relation[] {

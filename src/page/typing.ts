@@ -8,7 +8,7 @@ import type { Locale } from "./protocol.ts";
 export function asInFile(typed: string, locale: Locale): string {
   if (locale === "fr" && /^\s*(vrai|faux)\s*$/i.test(typed)) return /vrai/i.test(typed) ? "true" : "false";
   const bare = typed.trim().replace(/^([+-]?)[€$£]\s*/, "$1").replace(/\s*[€$£]$/, "");
-  const number = locale === "fr" ? /^([+-]?)(\d{1,3}(?:[ \u00a0\u202f]\d{3})+|\d*)(?:[.,](\d*))?\s*(%?)$/ : /^([+-]?)(\d{1,3}(?:,\d{3})+|\d*)(?:\.(\d*))?\s*(%?)$/;
+  const number = locale === "fr" ? /^([+-]?)([1-9]\d{0,2}(?:[ \u00a0\u202f]\d{3})+|\d*)(?:[.,](\d*))?\s*(%?)$/ : /^([+-]?)([1-9]\d{0,2}(?:,\d{3})+|\d*)(?:\.(\d*))?\s*(%?)$/;
   const [, sign, whole = "", decimals = "", percent] = number.exec(bare) ?? [];
   if (!whole && !decimals) return typed;
   const digits = whole.replace(/\D/g, "");

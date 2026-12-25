@@ -209,7 +209,7 @@ function linkWorkbooks(merge: Merge, draft: PackageDraft, result: Result): strin
     let at = mine.findIndex((x) => x.file === file);
     if (at < 0 && path) {
       const to = draft.freePath("xl/externalLinks/externalLink1.xml"), { package: pack } = other;
-      draft.copy(to, pack.entries.get(pack.spelling(path))!, pack.contentType(path));
+      draft.copy(to, pack.entry(path), pack.contentType(path));
       for (const r of pack.relations(path)) if (r.external) draft.relate(to, r.fullType, r.target, true, r.id);
       added.push(draft.relate(book.path, "externalLink", to));
       at = count++;

@@ -112,9 +112,12 @@ def longest(document):
 
 def plan(sheet, columns, filled, rng):
     """Three edits for each side, on rows that do not touch. Rows are those of the base, counted from 0."""
+    # Among rows that say the same, nobody can tell which one was deleted.
+    lines = sheet.getCellRangeByPosition(0, 0, columns - 1, filled[-1]).getDataArray()
+    known = collections.Counter(lines)
     chosen = []
     for r in rng.sample(filled[2:-1], len(filled) - 3):
-        if all(abs(r - c) > 2 for c in chosen):
+        if known[lines[r]] == 1 and all(abs(r - c) > 2 for c in chosen):
             chosen.append(r)
     if len(chosen) < 6:
         return None
@@ -181,6 +184,10 @@ def prepare(desktop, file, name, work, count):
     document = load(desktop, file)
     try:
         if not hasattr(document, "Sheets"):
+            return None
+        # LibreOffice refreshes them when it saves, which is not an edit that a merge could guess.
+        if any(sheet.getDataPilotTables().Count for sheet in document.Sheets):
+            count["pivot tables"] += 1
             return None
         found = longest(document)
         if not found or len(found[2]) < 20:

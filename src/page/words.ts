@@ -37,6 +37,8 @@ const en = {
   settled: (count: number) => (count ? `${some(count, "conflict")} settled` : "The two sides never disagree"),
   previous: "Previous conflict",
   next: "Next conflict",
+  previousKey: "Shift N",
+  nextKey: "N",
   gaps: (count: number) => `${some(count, "cell")} to fill`,
   conflictRank: (i: number, count: number) => `Conflict ${i} of ${count}`,
 
@@ -104,7 +106,7 @@ const en = {
 
   saved: (name: string) => `${name} is ready`,
   savedParts: (kept: number, changed: number) => `${some(kept, "part")} of the file copied from A byte for byte, ${n(changed)} rewritten.`,
-  savedConflicts: (count: number) => `${some(count, "conflict")} left: these cells hold what the base had.`,
+  savedConflicts: (count: number) => `${some(count, "conflict")} left. A cell in conflict holds what the base had, and a row that one side removed is still there.`,
   savedUnknown: (count: number) => `${some(count, "formula")} will get their value when the workbook is opened.`,
   savedNotices: "To check in this file",
   notice({ code, about, place }: Notice, sheet: string): string {
@@ -189,6 +191,8 @@ const fr: typeof en = {
   settled: (count) => (count ? `${quelques(count, "conflit")} ${accord(count, "tranché")}` : "Les deux côtés ne se contredisent jamais"),
   previous: "Conflit précédent",
   next: "Conflit suivant",
+  previousKey: "Maj N",
+  nextKey: "N",
   gaps: (count) => `${quelques(count, "cellule")} à remplir`,
   conflictRank: (i, count) => `Conflit ${i} sur ${count}`,
 
@@ -256,7 +260,7 @@ const fr: typeof en = {
 
   saved: (name) => `${name} est prêt`,
   savedParts: (kept, changed) => `${quelques(kept, "partie")} du fichier ${kept < 2 ? "copiée" : "copiées"} de A octet pour octet, ${f(changed)} ${changed < 2 ? "réécrite" : "réécrites"}.`,
-  savedConflicts: (count) => `${quelques(count, "conflit")} encore à trancher : ces cellules contiennent ce que disait la base.`,
+  savedConflicts: (count) => `${quelques(count, "conflit")} à trancher. Une cellule en conflit contient ce que disait la base, et une ligne supprimée d’un côté est encore là.`,
   savedUnknown: (count) => `${quelques(count, "formule")} ${count < 2 ? "recevra sa valeur" : "recevront leur valeur"} à l’ouverture du classeur.`,
   savedNotices: "À vérifier dans ce fichier",
   notice({ code, about, place }, sheet) {

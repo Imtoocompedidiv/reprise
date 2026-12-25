@@ -122,7 +122,7 @@ function undo(step: 1 | -1) {
   const change = history[step < 0 ? done - 1 : done];
   if (!change) return;
   done += step;
-  void decide(change.id, step < 0 ? change.before : change.after);
+  void decide(change.id, step < 0 ? change.before : change.after).then(() => goToChoice(change.id));
 }
 
 // Moving --------------------------------------------------------------------------------------------
@@ -135,8 +135,8 @@ async function goTo(c: ConflictView) {
   say(`${questionOf(c, words)}. ${words.left(pending().length)}`);
 }
 function goToConflict(step: 1 | -1) {
-  const all = overview!.conflicts, open_ = pending();
-  if (!open_.length) return;
+  const all = overview!.conflicts;
+  if (!pending().length) return say(words.left(0));
   const place = (n: number) => overview!.sheets.findIndex((s) => s.number === n);
   const here = [place(sheet), grid.line, grid.column], current = all.findIndex((c) => c.id === shown()?.id);
   const after = (c: ConflictView, i: number) => {
@@ -150,6 +150,15 @@ function goToConflict(step: 1 | -1) {
   const list = candidates.filter(({ c, i }) => ahead(c, i)), around = list.length ? list : candidates.filter(({ c, i }) => rest(c, i));
   const target = step > 0 ? around[0] : around.at(-1);
   if (target) void goTo(target.c);
+}
+/** Goes to the place of a choice that was just undone or made again. */
+async function goToChoice(id: string) {
+  const conflict = overview!.conflicts.find((c) => c.id === id);
+  if (conflict) return goTo(conflict);
+  // The identifier of a cell says its sheet, its row and its column.
+  const [number, row, column] = id.split(":").slice(1).map(Number);
+  if (number !== sheet) await show(number);
+  grid.select(grid.view!.rows.item.indexOf(row), grid.view!.columns.item.indexOf(column), "center");
 }
 /** Goes to the next place that either side changed, in this sheet or in the ones after it. */
 async function goToChange(step: 1 | -1) {

@@ -47,7 +47,7 @@ export function cellFacts(cell: Inspection, conflict: ConflictView | undefined, 
   if (cell.address && conflict?.kind !== "cell" && (cell.who !== NOBODY || cell.told[0].address)) facts.push(contentFact(cell, words));
   if (conflict?.kind !== "rows") facts.push(...lineFacts(cell.row.state, "rows", words));
   if (conflict?.kind !== "columns") facts.push(...lineFacts(cell.column.state, "columns", words));
-  if (cell.gap) facts.push(cell.row.places[1] ? words.toFill("A", "B") : words.toFill("B", "A"));
+  if (cell.gap && choice === undefined) facts.push(cell.row.places[1] ? words.toFill("A", "B") : words.toFill("B", "A"));
   facets.forEach((list, i) => {
     if (list.length && conflict?.kind !== "format") facts.push(words.formatBy(i ? "B" : "A", list.map((f) => words.facets[f]).join(", ")));
   });

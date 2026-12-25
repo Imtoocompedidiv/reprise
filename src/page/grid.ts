@@ -180,9 +180,12 @@ export class Grid {
     const bands: [number, number][] = [[0, this.#frozenRows], rows], spans: [number, number][] = [[0, this.#frozenColumns], columns];
     const cells = await Promise.all(bands.map((b) => Promise.all(spans.map((s) => (b[0] < b[1] && s[0] < s[1] ? this.#events.cells(b, s) : [])))));
     if (asked !== this.#asked || view !== this.view) return;
+    // A column that grows must not push the selected cell out of view.
+    const seen = this.lefts[this.column + 1] <= box.scrollLeft + box.clientWidth - this.#side && this.lefts[this.column] >= box.scrollLeft;
     if (this.#widen(cells.flat(2))) {
       this.#measure();
       this.#freeze();
+      if (seen) this.#reveal(false);
       this.#drawn = "";
       return this.#paint(true);
     }
@@ -272,8 +275,10 @@ export class Grid {
     for (const cell of cells) byLine.set(cell.line, [...(byLine.get(cell.line) ?? []), cell]);
     for (let r = from; r < to; r++) {
       const state = rows.state[r], row = element("div", "line");
-      row.setAttribute("role", "row");
-      row.setAttribute("aria-rowindex", String(r + 2));
+      if (byLine.has(r)) {
+        row.setAttribute("role", "row");
+        row.setAttribute("aria-rowindex", String(r + 2));
+      }
       row.style.top = `${this.tops[r] - y}px`;
       row.style.height = `${this.tops[r + 1] - this.tops[r]}px`;
       const added = stateSide(state, ADDED_A, ADDED_B), removed = rows.place[r] ? "" : stateSide(state, REMOVED_A, REMOVED_B);
@@ -330,22 +335,27 @@ export class Grid {
   // Selection ---------------------------------------------------------------------------------------
 
   select(line: number, column: number, reveal: "none" | "nearest" | "center" = "nearest") {
-    const { view, box } = this;
+    const { view } = this;
     if (!view) return;
     const clamp = (i: number, lines: Lines) => Math.max(0, Math.min(lines.item.length - 1, i));
     [line, column] = [clamp(line, view.rows), clamp(column, view.columns)];
     const area = view.merges.find((m) => m[0] <= line && line <= m[1] && m[2] <= column && column <= m[3]);
     this.line = area ? area[0] : line;
     this.column = area ? area[2] : column;
+    if (reveal !== "none") this.#reveal(reveal === "center");
+    this.#placeCursor();
+    this.#events.selected(this.line, this.column);
+  }
+  /** Scrolls as little as possible to the selected cell, or puts its row in the middle if it was out of view. */
+  #reveal(centered: boolean) {
+    const { box } = this;
     const aim = (starts: Float64Array, i: number, frozen: number, at: number, size: number, center: boolean) => {
-      if (reveal === "none" || i < frozen) return at;
+      if (i < frozen) return at;
       const from = starts[i] - starts[frozen], room = size - starts[frozen], to = starts[i + 1] - starts[frozen];
       if (center && (from < at || to > at + room)) return from - room / 2;
       return from < at ? from : to > at + room ? to - room : at;
     };
-    box.scrollTo(aim(this.lefts, this.column, this.#frozenColumns, box.scrollLeft, box.clientWidth - this.#side, false), aim(this.tops, this.line, this.#frozenRows, box.scrollTop, box.clientHeight - HEAD, reveal === "center"));
-    this.#placeCursor();
-    this.#events.selected(this.line, this.column);
+    box.scrollTo(aim(this.lefts, this.column, this.#frozenColumns, box.scrollLeft, box.clientWidth - this.#side, false), aim(this.tops, this.line, this.#frozenRows, box.scrollTop, box.clientHeight - HEAD, centered));
   }
   #placeCursor() {
     const { line, column, view } = this;

@@ -238,20 +238,39 @@ export class Merge {
         number: i - 1, sheets: [o, sa, sb], removedBy, present: !merged.has(i) && !!(sa || sb), place: 0, name: (sa ?? sb ?? o)!.name,
         rows: undefined!, columns: undefined!, changes: undefined!, cellConflicts: new Map(), formatConflicts: new Map(), stretched: new Set(), marks: undefined!,
       };
-      s.columns = this.#axis(s, columns, "columns");
+      s.columns = this.#axis(s, columns, "columns", sa && sb && this.#sharedColumns(sa.grid, sb.grid, rows, columns));
       s.rows = this.#axis(s, rows, "rows");
       this.sheets.push(s);
     }
   }
 
-  #axis(s: SheetMerge, to: [Int32Array, Int32Array], kind: "rows" | "columns"): Axis {
+  /**
+   * Columns that both sides began to fill after the last one of the base, at the same distance from it.
+   * They are one column, unless a row holds something in both: two people then added a column each.
+   */
+  #sharedColumns(a: Grid, b: Grid, rows: [Int32Array, Int32Array], [toA, toB]: [Int32Array, Int32Array]): Map<number, number> {
+    const ends = [toA, toB].map((to) => to.reduce((n, p) => Math.max(n, p), 0)), shared = new Map<number, number>();
+    const holds = (grid: Grid, r: number, c: number) => {
+      const k = r ? findCell(grid, r, c) : -1;
+      return k >= 0 && !!grid.content[k];
+    };
+    for (let k = 1; ends[0] + k <= a.width && ends[1] + k <= b.width; k++) {
+      const [x, y] = [ends[0] + k, ends[1] + k];
+      if (!rows[0].some((r, i) => holds(a, r, x) && holds(b, rows[1][i], y))) shared.set(x, y);
+    }
+    return shared;
+  }
+
+  #axis(s: SheetMerge, to: [Int32Array, Int32Array], kind: "rows" | "columns", shared = new Map<number, number>()): Axis {
     const limit = kind === "rows" ? MAX_ROW : MAX_COLUMN;
     const size = (sheet: Sheet | undefined, map: Int32Array) => map.reduce((n, p) => Math.max(n, p), !sheet ? 0 : kind === "rows" ? sheet.grid.used : sheet.grid.width);
     const [, a, b] = s.sheets;
     const key = (v: number) => (place: number) => (kind === "rows" ? this.#rowKey(s, v, place) : this.#columnKey(s, v, place));
+    const known = new Map([...shared].map(([x, y]) => [y, x]));
     const base = s.sheets[O]?.grid;
     const items = listItems({
-      toA: to[0], toB: to[1], sizeA: size(a, to[0]), sizeB: size(b, to[1]), keep: () => true, keyA: key(A), keyB: key(B),
+      toA: to[0], toB: to[1], sizeA: size(a, to[0]), sizeB: size(b, to[1]), keep: () => true,
+      keyA: (p) => (shared.has(p) ? -p : key(A)(p)), keyB: (p) => (known.has(p) ? -known.get(p)! : key(B)(p)),
       weight: kind === "rows" && base ? (r) => (this.#isBlankRow(base, r) ? 0.001 : 1) : undefined,
     });
     const none = AxisMap.same(limit);

@@ -18,9 +18,15 @@ export class Files {
   constructor(open: (files: Trio) => Promise<string | undefined>) {
     this.#open = open;
     // A file dropped beside a target would replace the page.
-    addEventListener("dragover", (event) => event.preventDefault());
+    const dragging = (now: boolean) => document.body.classList.toggle("dragging", now);
+    addEventListener("dragover", (event) => {
+      event.preventDefault();
+      dragging(true);
+    });
+    addEventListener("dragleave", (event) => event.relatedTarget || dragging(false));
     addEventListener("drop", (event) => {
       event.preventDefault();
+      dragging(false);
       const files = [...(event.dataTransfer?.files ?? [])];
       if (files.length) this.#take(files, (event.target as Element).closest<HTMLElement>("[data-slot]")?.dataset.slot);
     });

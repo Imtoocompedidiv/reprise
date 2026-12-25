@@ -90,13 +90,16 @@ function writeNumber(value: number, tokens: string[], words: Words): string {
   const end = exponent < 0 ? tokens.length : exponent;
   const whole = tokens.slice(0, point < 0 ? end : point), fraction = point < 0 ? [] : places(tokens.slice(point, end));
   // Commas after the last digit divide by a thousand, those between digits group.
-  const digitsEnd = whole.findLastIndex((t) => /^[0#?]$/.test(t));
-  const scale = whole.slice(digitsEnd + 1).filter((t) => t === ",").length, grouping = whole.slice(0, digitsEnd).includes(",");
-  let n = Math.abs(value) * 100 ** percents / 1000 ** scale, power = 0;
+  const digitsEnd = whole.findLastIndex((t) => /^[0#?]$/.test(t)), lastDigit = tokens.slice(0, end).findLastIndex((t) => /^[0#?]$/.test(t));
+  const scale = tokens.slice(lastDigit + 1, end).filter((t) => t === ",").length, grouping = whole.slice(0, digitsEnd).includes(",");
+  // Excel counts with fifteen digits: 1.005 as a percentage is 100.5, not 100.49999999999999.
+  let n = Number((Math.abs(value) * 100 ** percents / 1000 ** scale).toPrecision(15)), power = 0;
   if (exponent >= 0 && n) {
-    const size = Math.max(1, places(whole).length);
+    const size = Math.max(1, places(whole).length), shift = (by: number) => Number((n / 10 ** by).toPrecision(15));
     power = Math.floor(Math.log10(n) / size) * size;
-    n /= 10 ** power;
+    // Rounding may reach the next power: 9.996 with two decimals is 1.00E+1.
+    if (Number(shift(power).toFixed(fraction.length)) >= 10 ** size) power += size;
+    n = shift(power);
   }
   let [integer, decimals = ""] = (n < 1e21 ? n : 0).toFixed(Math.min(fraction.length, 20)).split(".");
   // toFixed works on the binary value: 1.005 must show 1.01, as the sheet does.
@@ -124,7 +127,7 @@ function writeNumber(value: number, tokens: string[], words: Words): string {
     if (t[0] === '"') out += t.slice(1);
     else if (t === "%") out += "%";
     else if (/^[0#?]$/.test(t) && !written && (exponent < 0 || i < exponent)) {
-      out += integer + (decimals ? words.decimal + decimals : "");
+      out += integer + (point < 0 ? "" : words.decimal + decimals);
       written = true;
     } else if (i === exponent) out += `E${power < 0 ? "-" : t === "E+" ? "+" : ""}${String(Math.abs(power)).padStart(places(tokens.slice(exponent)).length, "0")}`;
   });
@@ -133,17 +136,25 @@ function writeNumber(value: number, tokens: string[], words: Words): string {
 
 function writeDate(value: number, tokens: string[], words: Words, from1904: boolean): string | undefined {
   if (value < 0 || value >= 2958466) return undefined;
-  const serial = value + (from1904 ? 1462 : 0), seconds = Math.round((serial - Math.floor(serial)) * 86400);
-  const date = dateOf(Math.floor(serial) + (seconds === 86400 ? 1 : 0)), time = seconds % 86400;
-  const [h, m, s] = [Math.floor(time / 3600), Math.floor(time / 60) % 60, time % 60], half = tokens.includes("ampm");
-  const name = (options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(words.locale, { ...options, timeZone: "UTC" }).format(date);
+  const serial = value + (from1904 ? 1462 : 0), point = tokens.indexOf("."), split = point < 0 ? 0 : tokens.slice(point).filter((t) => t === "0").length;
+  // Time is counted in the smallest unit shown: seconds, or tenths of them...
+  const unit = 10 ** split, ticks = Math.round((serial - Math.floor(serial)) * 86400 * unit), day = Math.floor(serial) + (ticks === 86400 * unit ? 1 : 0);
+  const time = Math.floor(ticks / unit) % 86400, [h, m, s] = [Math.floor(time / 3600), Math.floor(time / 60) % 60, time % 60], half = tokens.includes("ampm");
+  const date = dateOf(day);
+  let [y, month, d] = [date.getUTCFullYear(), date.getUTCMonth() + 1, date.getUTCDate()];
+  // Two days that never were: Excel counts from 0 January 1900, and believes in 29 February 1900.
+  if (day === 0) [y, month, d] = [1900, 1, 0];
+  if (day === 60) d = 29;
+  const name = (options: Intl.DateTimeFormatOptions, at: number) => new Intl.DateTimeFormat(words.locale, { ...options, timeZone: "UTC" }).format(at).replace(/\.$/, "");
+  // 1 January 2023 was a Sunday, as day 1 is for Excel.
+  const weekday = (style: "long" | "short") => name({ weekday: style }, Date.UTC(2023, 0, 1 + ((day + 6) % 7))), monthName = (style: "long" | "short") => name({ month: style }, Date.UTC(2023, month - 1, 15));
   const pad = (n: number, t: string) => (t.length > 1 ? String(n).padStart(2, "0") : String(n));
   let out = "";
   tokens.forEach((t, i) => {
     if (t[0] === '"') out += t.slice(1);
-    else if (t[0] === "[") out += String(t[1] === "h" ? Math.floor(value * 24 + 1e-9) : t[1] === "m" ? Math.floor(value * 1440 + 1e-9) : Math.round(value * 86400));
-    else if (t[0] === "y") out += t.length > 2 ? date.getUTCFullYear() : pad(date.getUTCFullYear() % 100, "yy");
-    else if (t[0] === "d") out += t.length > 3 ? name({ weekday: "long" }) : t.length > 2 ? name({ weekday: "short" }) : pad(date.getUTCDate(), t);
+    else if (t[0] === "[") out += pad(t[1] === "h" ? Math.floor(value * 24 + 1e-9) : t[1] === "m" ? Math.floor(value * 1440 + 1e-9) : Math.round(value * 86400), t.slice(1));
+    else if (t[0] === "y") out += t.length > 2 ? y : pad(y % 100, "yy");
+    else if (t[0] === "d") out += t.length > 3 ? weekday("long") : t.length > 2 ? weekday("short") : pad(d, t);
     else if (t[0] === "h") out += pad(half ? h % 12 || 12 : h, t);
     else if (t[0] === "s") out += pad(s, t);
     else if (t === "ampm") out += h < 12 ? "AM" : "PM";
@@ -154,8 +165,9 @@ function writeDate(value: number, tokens: string[], words: Words, from1904: bool
         return "";
       };
       if (t.length < 3 && (near(-1) === "h" || near(1) === "s")) out += pad(m, t);
-      else out += t.length > 3 ? name({ month: "long" }) : t.length > 2 ? name({ month: "short" }) : pad(date.getUTCMonth() + 1, t);
-    } else if (t === "." || t === "," || t === "/") out += t;
+      else out += t.length > 3 ? monthName("long") : t.length > 2 ? monthName("short") : pad(month, t);
+    } else if (i === point && split) out += words.decimal + String(ticks % unit).padStart(split, "0");
+    else if (t === "." || t === "," || t === "/") out += t;
   });
   return out;
 }

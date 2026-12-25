@@ -32,6 +32,7 @@ interface Option {
 }
 
 export class Inspector {
+  readonly #band = byId("inspector");
   readonly #where = byId("where");
   readonly #choices = byId("choices");
   readonly #facts = byId("facts");
@@ -43,11 +44,14 @@ export class Inspector {
   }
 
   show({ cell, conflict, rank, total, left }: Shown, words: Words) {
+    // The keyboard stays on the button that was pressed, although it is drawn again.
+    const held = this.#band.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.key : undefined;
     const go = (step: 1 | -1, label: string) => {
       const button = element("button", "icon");
       button.innerHTML = `<svg viewBox="0 0 20 20" aria-hidden="true"><path d="${step > 0 ? "M5 7.5l5 5 5-5" : "M5 12.5l5-5 5 5"}"/></svg>`;
-      button.title = label;
+      button.title = `${label} (${step > 0 ? words.nextKey : words.previousKey})`;
       button.setAttribute("aria-label", label);
+      button.dataset.key = `go${step}`;
       button.disabled = !left || (left === 1 && !!conflict && conflict.choice === undefined);
       button.addEventListener("click", () => this.#events.go(step));
       return button;
@@ -62,6 +66,9 @@ export class Inspector {
     this.#facts.replaceChildren(...(cell ? cellFacts(cell, conflict, words) : conflict ? cellFacts(NO_CELL, conflict, words) : []).map((text) => element("li", "", text)));
     this.#input = undefined;
     this.#choices.replaceChildren(...this.#boxes(cell, conflict, words));
+    if (held === undefined) return;
+    this.#band.querySelector<HTMLElement>(`[data-key="${held}"]:not(:disabled)`)?.focus();
+    if (!this.#band.contains(document.activeElement)) this.#events.leave();
   }
 
   #boxes(cell: Inspection | undefined, conflict: ConflictView | undefined, words: Words): HTMLElement[] {
@@ -87,7 +94,7 @@ export class Inspector {
     const options = (["o", "a", "b"] as const).map((choice, i): Option => {
       const { address, text, value } = cell.told[i], formula = text.startsWith("="), who = i ? choice.toUpperCase() : words.base;
       if (!address) return { choice, who, text: words.notThere, quiet: true };
-      if (i && !changed[i]) return { choice, who, at: address, text: words.same, quiet: true };
+      if (i && !changed[i] && cell.told[0].address) return { choice, who, at: address, text: words.same, quiet: true };
       return { choice, who, at: address, text: (formula ? text : value ?? text) || words.empty, detail: formula ? value : rounded(text, value) ? text : undefined, quiet: !text };
     });
     // A line that only one side has leaves nothing to choose between.
@@ -107,6 +114,7 @@ export class Inspector {
     box.append(head, element("span", "text", text));
     if (detail) box.append(element("span", "detail", detail));
     box.setAttribute("aria-pressed", String(pressed));
+    box.dataset.key = choice;
     box.addEventListener("click", () => this.#events.choose(id, pressed ? undefined : choice));
     return box;
   }
@@ -129,9 +137,16 @@ export class Inspector {
     input.autocomplete = "off";
     input.spellcheck = false;
     form.append(label, input);
+    // As in a spreadsheet, what is typed counts as soon as the field is left, by Enter or for another cell.
+    const commit = () => {
+      if (input.value === text) return;
+      text = input.value;
+      this.#events.choose(id, { text });
+    };
+    input.addEventListener("change", commit);
     form.addEventListener("submit", (event) => {
       event.preventDefault();
-      if (input.value !== text) this.#events.choose(id, { text: input.value });
+      commit();
       this.#events.leave();
     });
     input.addEventListener("keydown", (event) => {

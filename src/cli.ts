@@ -1,4 +1,3 @@
-#!/usr/bin/env node
 /** Command line, and merge driver for git. */
 import { readFileSync, writeFileSync } from "node:fs";
 import { basename } from "node:path";
@@ -7,7 +6,7 @@ import { WorkbookError } from "./engine/errors.ts";
 import { mergeWorkbooks, writeMerge } from "./engine/index.ts";
 import { describeConflict } from "./engine/inspect.ts";
 
-const USAGE = `Usage: reprise [options] BASE A B
+const USAGE = `Usage: node src/cli.ts [options] BASE A B
 
 Merges two workbooks that come from the same one. Prints the conflicts, if any.
 
@@ -19,7 +18,7 @@ Exit code: 0 when nothing is left to settle, 1 when conflicts remain (the cells
 in conflict then hold what the base had), 2 when a file cannot be read.
 
 As a driver for git:
-  git config merge.reprise.driver "npx reprise --git %O %A %B"
+  git config merge.reprise.driver "node /path/to/reprise/src/cli.ts --git %O %A %B"
   echo "*.xlsx merge=reprise" >> .gitattributes`;
 
 async function main(): Promise<number> {
