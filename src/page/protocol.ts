@@ -124,6 +124,8 @@ export interface Inspection {
   dress: [Dress | undefined, Dress | undefined, Dress | undefined];
   row: { state: number; places: [number, number, number] };
   column: { state: number; places: [number, number, number] };
+  /** What the row and the column are called, which may be out of view. */
+  names: string[];
   choice: Choice | undefined;
   note: string | undefined;
   gap: boolean;

@@ -6,7 +6,7 @@ import { saidBy } from "../engine/inspect.ts";
 import { A, B, cellKey, type Choice, type Conflict, keyColumn, keyRow, type Merge, NOBODY, O, ROW_A, ROW_B, type SheetMerge } from "../engine/merge.ts";
 import { address } from "../engine/refs.ts";
 import { Result, type ResultSheet } from "../engine/result.ts";
-import { BOOLEAN, ERROR, NUMBER } from "../engine/values.ts";
+import { BOOLEAN, ERROR, NUMBER, TEXT } from "../engine/values.ts";
 import { calculate } from "../engine/write.ts";
 import { type Axis, linesOf } from "./lines.ts";
 import { Looks } from "./looks.ts";
@@ -16,6 +16,9 @@ const WORDS: Record<Locale, Words> = {
   fr: { locale: "fr-FR", decimal: ",", group: "\u00a0", yes: "VRAI", no: "FAUX" },
   en: { locale: "en-GB", decimal: ".", group: ",", yes: "TRUE", no: "FALSE" },
 };
+
+/** Rows among which a column has its title, and columns among which a row has its name. */
+const HEADED = 40;
 
 interface Shape {
   rows: Axis;
@@ -214,9 +217,10 @@ export class View implements Answers {
     const out: Inspection = {
       address: r && c ? address(r, c) : "", id: `cell:${number}:${row}:${column}`, told: [nothing, nothing, nothing], result: nothing, who: NOBODY, whoFormat: NOBODY, facets: [[], []], dress: [undefined, undefined, undefined],
       row: { state: shape.rows.state[line], places: places(s.rows, row) }, column: { state: shape.columns.state[at], places: places(s.columns, column) },
-      choice: undefined, note: undefined, gap: false, conflicts: [],
+      names: [], choice: undefined, note: undefined, gap: false, conflicts: [],
     };
     if (!row || !column) return out;
+    out.names = this.#names(s, own, shape, line, at);
     const cell = merge.cell(s, row, column), key = cellKey(row, column);
     out.told = this.#told(s, row, column, locale);
     out.choice = merge.choiceFor(s, row, column);
@@ -244,6 +248,21 @@ export class View implements Answers {
     }
     out.conflicts = ids.filter((id) => id !== undefined);
     return out;
+  }
+
+  /** First words on the left of a cell, rather than the reference that may come before them, then first text above it. */
+  #names(s: SheetMerge, own: ResultSheet | undefined, { rows, columns }: Shape, line: number, at: number): string[] {
+    const { kinds, data } = this.#merge.context.values;
+    const said = (l: number, c: number) => {
+      const r = rows.place[l], k = r && columns.place[c] && own ? this.#result.find(own, r, columns.place[c]) : -1;
+      const value = k >= 0 ? own!.content[k] : r ? undefined : rows.item[l] && columns.item[c] ? saidBy(this.#merge, s, rows.item[l], columns.item[c])[O].value : undefined;
+      return value && kinds[value] === TEXT ? String(data[value]).trim() : "";
+    };
+    const left = Array.from({ length: Math.min(at, HEADED) }, (_, c) => said(line, c)).filter(Boolean);
+    let above = 0;
+    while (above < Math.min(line, HEADED) && !said(above, at)) above++;
+    // The name of the first column would be the title of the sheet, or what the rows are called.
+    return !left.length ? [] : [left.find((t) => /\p{L}{3}/u.test(t)) ?? left[0], above < line ? said(above, at) : ""].filter(Boolean);
   }
 
   async save(): Promise<Saved> {

@@ -65,7 +65,8 @@ export class Inspector {
     const state = element("p", left ? "left" : "left none", total && !left ? words.settled(total) : words.left(left));
     if (conflict && total > 1) state.append(element("span", "rank", words.conflictRank(rank, total)));
     this.#where.replaceChildren(address, state, steps);
-    this.#facts.replaceChildren(...(cell ? cellFacts(cell, conflict, words) : conflict ? cellFacts(NO_CELL, conflict, words) : []).map((text) => element("li", "", text)));
+    const names = cell?.names.length ? [element("li", "name", cell.names.join(", "))] : [];
+    this.#facts.replaceChildren(...names, ...(cell ? cellFacts(cell, conflict, words) : conflict ? cellFacts(NO_CELL, conflict, words) : []).map((text) => element("li", "", text)));
     this.#input = undefined;
     this.#choices.replaceChildren(...this.#boxes(cell, conflict, words));
     if (held === undefined) return;
@@ -185,5 +186,5 @@ const NOTHING: Told = { address: undefined, text: "", value: undefined };
 /** For the conflicts that are not in any cell. */
 const NO_CELL: Inspection = {
   address: "", id: "", told: [NOTHING, NOTHING, NOTHING], result: NOTHING, who: NOBODY, whoFormat: NOBODY, facets: [[], []], dress: [undefined, undefined, undefined], row: { state: 0, places: [0, 0, 0] }, column: { state: 0, places: [0, 0, 0] },
-  choice: undefined, note: undefined, gap: false, conflicts: [],
+  names: [], choice: undefined, note: undefined, gap: false, conflicts: [],
 };

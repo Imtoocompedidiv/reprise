@@ -104,7 +104,8 @@ for (const name of names) {
     await shows(page, "D5", "600,00 €");
     await shows(page, "A10", "Sécurité et hygiène");
     await shoot(page, "first-visit");
-    await page.locator("#grid").focus();
+    await until(page, "#facts .name", "Sonorisation, Prix unitaire");
+    // The keys work at once.
     await press(page, "n");
     await until(page, "#facts", "B a supprimé cette ligne, A l’a changée");
     await press(page, "b");
@@ -137,6 +138,9 @@ for (const name of names) {
     await page.locator(".box.b").click();
     await until(page, "#where", "1 conflict left");
     assert.equal(await page.evaluate(() => (document.activeElement as HTMLElement).dataset.key), "b");
+    // From a button of the band too.
+    await press(page, "n");
+    await until(page, "#facts .name", "Dry toilets");
     const [download] = await Promise.all([page.waitForEvent("download"), page.locator("#download").click()]);
     assert.equal(download.suggestedFilename(), "fair-budget-merged.xlsx");
     const [costs, income, result] = (await readPlain(new Uint8Array(readFileSync(await download.path())))).sheets;
@@ -201,6 +205,10 @@ for (const name of names) {
     await close();
     const again = await open("en-GB", WIDE, "#tender");
     await until(again.page, "#versions", "DPGF_revise.xlsx");
+    await until(again.page, "#facts .name", "Évacuation ancienne chaudière, Prix unitaire HT");
+    // The address changes the example of a page that is already open.
+    await again.page.evaluate(() => (location.hash = ""));
+    await until(again.page, "#versions", "fair-budget-omar.xlsx");
     await again.close();
   });
 

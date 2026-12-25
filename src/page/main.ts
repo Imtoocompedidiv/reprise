@@ -60,6 +60,8 @@ async function open(trio: Trio): Promise<string | undefined> {
   sheet = overview.sheets.find((s) => s.hasCells)?.number ?? overview.sheets[0].number;
   await refresh();
   if (first) await goTo(first);
+  // The letters work at once, unless the reader is already somewhere else.
+  if (document.activeElement === document.body) grid.box.focus({ preventScroll: true });
   return undefined;
 }
 function explain(problem: unknown): string {
@@ -200,6 +202,16 @@ addEventListener("keydown", (event) => {
   undo(letter === "y" || event.shiftKey ? 1 : -1);
 });
 
+// The band goes with the grid: the same letters work from its buttons.
+byId("inspector").addEventListener("keydown", (event) => {
+  if (event.target instanceof HTMLInputElement || !/^[a-z0]$/i.test(event.key)) return;
+  if (key(event)) event.preventDefault();
+});
+addEventListener("hashchange", () => {
+  const wanted = location.hash === "#tender" ? "tender" : "fair";
+  if (wanted !== example) void openExample(wanted);
+});
+
 // Drawing -------------------------------------------------------------------------------------------
 
 /** Conflict that the band shows: the one that was reached, or else one of the selected cell. */
@@ -236,8 +248,8 @@ function drawInspector() {
   const { conflicts } = overview!, conflict = shown();
   inspector.show({ cell, conflict, rank: conflicts.findIndex((c) => c.id === conflict?.id) + 1, total: conflicts.length, left: pending().length }, words);
   if (!cell) return;
-  const { address, told, result } = cell;
-  grid.announce([address || `${words.base} ${told[0].address}`, result.value ?? (result.text || words.empty), ...cellFacts(cell, conflict, words)].join(". "));
+  const { address, told, result, names } = cell;
+  grid.announce([address || `${words.base} ${told[0].address}`, result.value ?? (result.text || words.empty), ...names, ...cellFacts(cell, conflict, words)].join(". "));
 }
 function drawTabs() {
   byId("tabs").replaceChildren(...overview!.sheets.map(({ number, name, tone }) => {
