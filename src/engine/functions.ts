@@ -301,7 +301,7 @@ export const FUNCTIONS: Record<string, (args: Value[]) => Value> = {
     const text = toText(x), size = n === undefined ? 1 : count(n);
     return size ? text.slice(-size) : "";
   },
-  MID: ([x, from, n]) => (toNumber(from) < 1 ? raise(VALUE) : toText(x).substr(Math.trunc(toNumber(from)) - 1, count(n))),
+  MID: ([x, from, n]) => (toNumber(from) < 1 ? raise(VALUE) : toText(x).slice(Math.trunc(toNumber(from)) - 1, Math.trunc(toNumber(from)) - 1 + count(n))),
   LEN: ([x]) => toText(x).length,
   UPPER: ([x]) => toText(x).toUpperCase(),
   LOWER: ([x]) => toText(x).toLowerCase(),

@@ -23,6 +23,40 @@ const LOOKS: Look[] = [{ bold: true }, { fill: "FFE699" }, { fill: "C6E0B4" }, {
 /** Column identities of the main sheet: reference, label, quantity, price, amount, note. */
 const REFERENCE = 1, LABEL = 2, QUANTITY = 3, PRICE = 4, AMOUNT = 5, NOTE = 6, RUNNING = 7;
 
+/** Formulas that a budget may hold, over the whole columns of the main sheet and its total. */
+function questionsAbout(whole: (column: number) => Ref, total: Ref): ((random: Random) => (string | Ref)[])[] {
+  const [label, quantity, price, amount, note, reference] = [LABEL, QUANTITY, PRICE, AMOUNT, NOTE, REFERENCE].map((c) => () => whole(c));
+  const n = (r: Random) => String(r.int(1, 300)), k = (r: Random) => String(r.int(1, 6)), word = (r: Random) => r.pick(WORDS);
+  return [
+    (r) => ["SUMIF(", quantity(), `,">${n(r)}",`, amount(), ")"],
+    (r) => ["SUMIFS(", amount(), ",", quantity(), `,">=${n(r)}",`, label(), `,"${word(r)}*")`],
+    (r) => ["COUNTIF(", label(), `,"*${word(r)}*")`],
+    (r) => ["COUNTIFS(", quantity(), `,"<${n(r)}",`, price(), `,">${n(r)}")`],
+    (r) => ["IFERROR(AVERAGEIF(", quantity(), `,"<=${n(r)}",`, price(), "),0)"],
+    () => ["COUNTA(", note(), ")&\"/\"&COUNT(", quantity(), ")"],
+    () => ["COUNTBLANK(", note(), ")"],
+    () => ["MAX(", price(), ")-MIN(", price(), ")"],
+    () => ["AVERAGE(", quantity(), ",", price(), ")"],
+    () => ["MEDIAN(", amount(), ")"],
+    (r) => ["LARGE(", amount(), `,${k(r)})-SMALL(`, amount(), `,${k(r)})`],
+    (r) => ["INDEX(", label(), ",MATCH(MAX(", quantity(), "),", quantity(), `,0))&" ${word(r)}"`],
+    (r) => ["IFERROR(VLOOKUP(", { ...label(), toColumn: AMOUNT }, `,${k(r)},FALSE),"none")`],
+    (r) => ["UPPER(LEFT(INDEX(", label(), `,${k(r)}),${k(r)}))&LEN(INDEX(`, label(), `,${k(r)}))`],
+    (r) => ["MID(INDEX(", label(), `,${k(r)}),2,${k(r)})&RIGHT(INDEX(`, reference(), `,${k(r)}),2)`],
+    (r) => ["SUBTOTAL(9,", amount(), `)*${k(r)}%`],
+    (r) => ["ROUNDUP(", total, `/${n(r)},2)+ROUNDDOWN(`, total, `/${n(r)},1)`],
+    (r) => ["MOD(INT(", total, `),${n(r)})-ABS(-${k(r)}^2)`],
+    (r) => ["IF(", total, `>${r.int(1, 3)}000000,"high",IF(AND(`, total, `>0,NOT(FALSE)),"low","nothing"))`],
+    (r) => ["DATE(2026,", `${r.int(1, 30)},${r.int(1, 60)})+YEAR(46000+${n(r)})*MONTH(46000+${n(r)})-DAY(46000+${n(r)})`],
+    () => ["ROWS(", amount(), ")*COLUMNS(", { ...label(), toColumn: AMOUNT }, ")"],
+    () => ["SUMPRODUCT((", quantity(), ">100)*", price(), ")"],
+    (r) => ["TRIM(\"  a  b \")&REPT(\"-\",", `${k(r)})&(`, total, ">1)"],
+    (r) => ["PRODUCT(1.01,", k(r), ",2)-SQRT(", n(r), ")+-2^2"],
+    (r) => ["(", total, `=0)+("a"<"${word(r)}")+1/${n(r)}`],
+    (r) => ["1/(", total, "-", total, `)+${n(r)}`],
+  ];
+}
+
 export function makeCase(seed: number, size = 0): Case {
   const random = new Random(seed), log: string[] = [];
   let next = 1000;
@@ -81,6 +115,13 @@ export function makeCase(seed: number, size = 0): Case {
     summary.rows.push(row);
     summary.cells.set(at(row, 1), "All");
     summary.cells.set(at(row, 2), { formula: ["SUM(", whole(AMOUNT), ")+SUMPRODUCT(", whole(QUANTITY), ",", whole(PRICE), ")"] });
+    const questions = questionsAbout(whole, { sheet: main.id, row: total, column: AMOUNT });
+    for (let i = random.int(0, 8); i > 0; i--) {
+      const row = fresh();
+      summary.rows.push(row);
+      summary.cells.set(at(row, 1), `Question ${row}`);
+      summary.cells.set(at(row, 2), { formula: random.pick(questions)(random) });
+    }
     base.sheets.push(summary);
   }
 

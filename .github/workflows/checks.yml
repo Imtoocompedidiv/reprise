@@ -1,0 +1,33 @@
+name: checks
+on:
+  push: { branches: [main, refonte] }
+  pull_request:
+  workflow_dispatch:
+permissions: { contents: read }
+concurrency: { group: "checks-${{ github.ref }}", cancel-in-progress: true }
+jobs:
+  engine:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix: { seed: [1, 100001, 200001, 300001] }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npm run check
+      - run: npm test
+        env: { SEED: "${{ matrix.seed }}", CASES: "2500" }
+  libreoffice:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends libreoffice-calc-nogui python3-openpyxl
+      - run: soffice --version
+      - run: /usr/bin/python3 tests/features.py features
+      - run: /usr/bin/python3 tests/libreoffice.py features 0
+      - run: /usr/bin/python3 tests/libreoffice.py random 300
