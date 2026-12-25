@@ -19,6 +19,8 @@ export interface CellFormula {
   group: number;
   /** Last value computed by the program that saved the file. */
   cached: number;
+  /** Attributes that say how to compute it, as they were written. */
+  manner: string;
 }
 
 export interface Grid {
@@ -258,7 +260,9 @@ export function readGrid(bytes: Uint8Array, open: number, close: number, shared:
       kind = type === "array" ? ARRAY : DATA_TABLE;
       range = get("ref") ?? "";
     } else if (!text) return cached;
-    return -list.push({ id: formulas.add(text), kind, range, group, cached });
+    let manner = "";
+    for (const { name, value } of element.attributes) if (name === "ca" || name === "aca" || name === "bx") manner += ` ${name}="${value}"`;
+    return -list.push({ id: formulas.add(text), kind, range, group, cached, manner });
   }
 
   const grid: Grid = {

@@ -4,7 +4,7 @@ import type { Calculation } from "./calculate.ts";
 import { offsetFormula } from "./grid.ts";
 import { A, B } from "./merge.ts";
 import { linkTarget, type Piece, routeOf } from "./plan.ts";
-import { type Range, writeRange } from "./refs.ts";
+import { type Range, writeArea } from "./refs.ts";
 import { rewrite } from "./rewrite.ts";
 import { relationAttribute, transplant } from "./transplant.ts";
 import { prefixOf, type Strings, writeColumns, writeData } from "./write-cells.ts";
@@ -58,7 +58,7 @@ export async function writeSheet(target: SheetWriter): Promise<{ bytes: Uint8Arr
 
   // Lists that B may have changed. In a sheet that comes from another workbook they point to tables of that
   // workbook, so they are written again too.
-  if (plan.merges.changed) putList("mergeCells", plan.merges.list.map((m) => `<${p}mergeCell ref="${writeRange(m)}"/>`));
+  if (plan.merges.changed) putList("mergeCells", plan.merges.list.map((m) => `<${p}mergeCell ref="${writeArea(m)}"/>`));
   if (plan.validations.changed) putList("dataValidations", plan.validations.list.map((c) => writePiece(target, c, root)));
   if (plan.formats.changed || (foreign && plan.formats.list.length)) put("conditionalFormatting", writeFormats(target, plan.formats.list, root, p));
   if (plan.links.changed || (foreign && plan.links.list.length)) {
@@ -121,7 +121,7 @@ function selectLike(mine: Element | undefined, edits: Edits, views: Element) {
 /** Markup of a rule, for the cells that it covers in the result. */
 function writePiece({ merge, styles, sheet }: SheetWriter, { item, ranges }: Cover<Piece>, root: Element, priority?: number): string {
   const from = sheet.merge.sheets[item.version]!, edits = new Edits(from.bytes), { element } = item;
-  if (attribute(element, "sqref") !== undefined) edits.set(element, "sqref", ranges.map(writeRange).join(" "));
+  if (attribute(element, "sqref") !== undefined) edits.set(element, "sqref", ranges.map(writeArea).join(" "));
   if (priority) edits.set(element, "priority", String(priority));
   const dxf = attribute(element, "dxfId"), home = merge.books[merge.homeOf(sheet.merge, item.version)];
   if (dxf !== undefined && home !== merge.books[A]) edits.set(element, "dxfId", String(styles.differential(home.styles, Number(dxf))));
@@ -134,7 +134,7 @@ function writeFormats(target: SheetWriter, list: Cover<Piece>[], root: Element, 
   const sorted = [...list].sort((x, y) => x.item.priority - y.item.priority || added(x) - added(y));
   let markup = "", open = "";
   sorted.forEach((c, i) => {
-    const sqref = c.ranges.map(writeRange).join(" "), pivot = attribute(c.item.holder, "pivot");
+    const sqref = c.ranges.map(writeArea).join(" "), pivot = attribute(c.item.holder, "pivot");
     const start = `<${p}conditionalFormatting${pivot ? ` pivot="${pivot}"` : ""} sqref="${sqref}">`;
     if (start !== open) markup += (open && `</${p}conditionalFormatting>`) + start;
     open = start;
@@ -149,7 +149,7 @@ function writeLinks({ draft, path, plan, sheet }: SheetWriter, p: string, relate
     if (target && !ids.has(target)) ids.set(target, draft.relate(path, "hyperlink", target, true));
     const words = ["tooltip", "display"].map((name) => [name, attribute(element, name)] as const).filter(([, v]) => v !== undefined);
     const rest = [...(formulas[0] ? [["location", formulas[0]] as const] : []), ...words].map(([name, v]) => ` ${name}="${escapeAttribute(v!)}"`).join("");
-    return ranges.map((r) => `<${p}hyperlink ref="${writeRange(r)}"${target ? related(ids.get(target)!) : ""}${rest}/>`);
+    return ranges.map((r) => `<${p}hyperlink ref="${writeArea(r)}"${target ? related(ids.get(target)!) : ""}${rest}/>`);
   });
 }
 
@@ -162,5 +162,5 @@ function usedRange({ sheet }: SheetWriter): string {
       range.c1 = Math.min(range.c1, sheet.column[k]);
       range.c2 = Math.max(range.c2, sheet.column[k]);
     }
-  return range.r1 ? writeRange(range) : "A1";
+  return range.r1 ? writeArea(range) : "A1";
 }

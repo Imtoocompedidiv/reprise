@@ -43,5 +43,7 @@ export function writeRange({ r1, c1, r2, c2 }: Range): string {
   if (c1 === 1 && c2 === MAX_COLUMN) return `${r1}:${r2}`;
   return r1 === r2 && c1 === c2 ? address(r1, c1) : `${address(r1, c1)}:${address(r2, c2)}`;
 }
+/** The same for the parts of a file, where a whole row is written from its first cell to its last. */
+export const writeArea = ({ r1, c1, r2, c2 }: Range) => (r1 === r2 && c1 === c2 ? address(r1, c1) : `${address(r1, c1)}:${address(r2, c2)}`);
 export const overlap = (a: Range, b: Range) => a.r1 <= b.r2 && b.r1 <= a.r2 && a.c1 <= b.c2 && b.c1 <= a.c2;
 export const inside = (row: number, column: number, a: Range) => row >= a.r1 && row <= a.r2 && column >= a.c1 && column <= a.c2;

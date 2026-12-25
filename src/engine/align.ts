@@ -258,6 +258,24 @@ class RowReader {
     for (let k = this.b.start[r]; k < this.b.start[r + 1]; k++) if (this.tb[k]) return false;
     return true;
   }
+  /** Whether some text of the first row became a text without a word in common. */
+  saysOtherwise(i: number, j: number): boolean {
+    const { a, b, ta, tb } = this, isText = (token: number) => token > 0 && this.values.kinds[token] === TEXT;
+    for (let k = a.start[i]; k < a.start[i + 1]; k++)
+      for (let q = b.start[j]; isText(ta[k]) && q < b.start[j + 1]; q++)
+        if (this.back[b.column[q]] === a.column[k] && isText(tb[q]) && ta[k] !== tb[q] && this.#nearness(ta[k], tb[q]) <= 0.3) return true;
+    return false;
+  }
+  /** Whether two rows hold one cell each, in the same column. */
+  isLoneCell(i: number, j: number): boolean {
+    const only = (grid: Grid, tokens: Int32Array, r: number) => {
+      let found = 0;
+      for (let k = grid.start[r]; k < grid.start[r + 1]; k++) if (tokens[k]) found = found ? -1 : grid.column[k];
+      return found;
+    };
+    const x = only(this.a, this.ta, i), y = only(this.b, this.tb, j);
+    return x > 0 && y > 0 && this.back[y] === x;
+  }
   /** Counts how often each value appears in its column, to weigh rare values more. */
   weigh() {
     if (this.#rows) return;
@@ -268,7 +286,8 @@ class RowReader {
   }
   /** Rare values identify a row better than common ones, and a sentence better than a word or a number. */
   #weight(column: number, token: number) {
-    const rarity = 1 + Math.log2((this.#rows + 1) / (this.#frequency.get(column, token) || 1));
+    // Half, because a value that did not change was counted in both sheets.
+    const rarity = 1 + Math.log2((this.#rows + 1) / Math.max(1, Math.ceil(this.#frequency.get(column, token) / 2)));
     if (token < 0 || this.values.kinds[token] !== TEXT) return rarity / 2;
     const words = this.#split(token, this.values.data[token] as string).size;
     return rarity * Math.min(2, (1 + words) / 2);
@@ -279,7 +298,7 @@ class RowReader {
   /** From 0 to 1: weight of what two rows have in common over the weight of all they say. */
   similarity(i: number, j: number): number {
     const { a, b, ta, tb, back, gone } = this;
-    let common = 0, all = 0, words = 0, likeWords = 0;
+    let common = 0, all = 0, likeWords = 0, otherWords = 0;
     // Few cells per row: a nested search is cheaper than sorting the columns of b.
     let seen = 0;
     for (let k = a.start[i]; k < a.start[i + 1]; k++) {
@@ -293,7 +312,6 @@ class RowReader {
         }
       const w = this.#weight(c, token);
       if (other) seen++;
-      if (token > 0 && this.values.kinds[token] === TEXT) words++;
       if (other === token) {
         common += w;
         all += w;
@@ -302,6 +320,7 @@ class RowReader {
         const most = other ? Math.max(w, this.#weight(c, other)) : w;
         const near = other ? this.#nearness(token, other) : 0;
         if (near > 0.3) likeWords++;
+        else if (token > 0 && other > 0 && this.values.kinds[token] === TEXT && this.values.kinds[other] === TEXT) otherWords++;
         all += most;
         common += near * most;
       }
@@ -315,8 +334,8 @@ class RowReader {
       if (size > seen && !this.#has(i, c)) all += 0.5 * this.#weight(c, tb[q]);
     }
     if (!all) return 0;
-    // Rows that carry words must share some: numbers alone do not say what a row is about.
-    return words && !likeWords ? Math.min(0.3, common / all) : common / all;
+    // Rows whose words differ are about something else, whatever numbers they share.
+    return otherWords && !likeWords ? Math.min(0.3, common / all) : common / all;
   }
   #has(i: number, column: number) {
     for (let k = this.a.start[i]; k < this.a.start[i + 1]; k++) if (this.a.column[k] === column) return this.ta[k] !== 0;
@@ -474,14 +493,14 @@ function fillGaps(reader: RowReader, to: Int32Array, from: Int32Array, n: number
       // A blank row that was filled, or a row that was cleared: only for want of anything better.
       if (blankA[i] || blankB[j]) return blankA[i] && blankB[j] ? 0.3 : 0.001;
       const s = reader.similarity(left[i], right[j]);
-      return s >= SAME_PLACE || (left.length === right.length && i === j && onlyNumbers(reader, left[i]) && s >= 0.15) ? s : 0;
+      if (s >= SAME_PLACE) return s;
+      if (left.length !== right.length || i !== j) return 0;
+      // As many rows on both sides: little in common is enough, and a lone cell has nothing else to be recognised by.
+      // A row that got other words stays another row, or what one side says of the old one would go to the new one.
+      return (s >= 0.15 && !reader.saysOtherwise(left[i], right[j])) || reader.isLoneCell(left[i], right[j]) ? Math.max(s, 0.1) : 0;
     }, thrift < 1 ? Math.max(8, (right.length * thrift) / 2) : Infinity);
     for (const [i, j] of pairs) match(left[i], right[j]);
   }
-}
-function onlyNumbers({ a, ta, values }: RowReader, r: number) {
-  for (let k = a.start[r]; k < a.start[r + 1]; k++) if (ta[k] > 0 && values.kinds[ta[k]] === TEXT) return false;
-  return true;
 }
 
 /** Pairs rows that were both moved and edited, through the values that few rows have. */

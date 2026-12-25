@@ -164,7 +164,8 @@ export class Stylesheet {
       if (index < parents) this.names[index] = attribute(s, "builtinId") === "0" ? "Normal" : (attribute(s, "name") ?? "Normal");
     }
 
-    this.formats = Int32Array.from(childrenOf(get("cellXfs"), "xf"), (xf) => {
+    const cells = childrenOf(get("cellXfs"), "xf");
+    this.formats = Int32Array.from(cells, (xf) => {
       const number = Number(attribute(xf, "numFmtId") ?? 0);
       const code = codes.get(number) ?? BUILT_IN[number] ?? "General";
       const alignment = child(xf, "alignment"), protection = child(xf, "protection");
@@ -178,6 +179,8 @@ export class Stylesheet {
         known.facet(NAMED_STYLE, named, named),
       ]);
     });
+    // Some programs write no format at all.
+    if (!cells.length) this.formats = Int32Array.of(known.add(Array.from({ length: FACETS }, (_, kind) => known.facet(kind, kind === NUMBER_FORMAT ? "General" : kind === NAMED_STYLE ? "Normal" : "", kind === NUMBER_FORMAT ? "General" : kind === NAMED_STYLE ? "Normal" : ""))));
     this.differentials = childrenOf(get("dxfs"), "dxf").map((d) => known.differential(canonical(this.bytes, d)));
   }
   /** Format of an index found in a cell. */

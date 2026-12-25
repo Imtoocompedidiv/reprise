@@ -196,18 +196,22 @@ export function* descendants(element: Element, local?: string): Generator<Elemen
   }
 }
 
+/** Characters as the format wants them read: one kind of line end, and entities resolved. */
+function characters(raw: string): string {
+  return unescape(raw.includes("\r") ? raw.replace(/\r\n?/g, "\n") : raw);
+}
 /** Character data directly inside an element. */
 export function textOf(bytes: Uint8Array, element: Element): string {
   const { open, close } = element;
   const markup = bytes.indexOf(LT, open);
-  if (markup < 0 || markup >= close) return unescape(decode(bytes, open, close));
+  if (markup < 0 || markup >= close) return characters(decode(bytes, open, close));
   let text = "";
   let at = open;
   const skip = new Map(element.children.map((c) => [c.from, c.to]));
   while (at < close) {
     let next = bytes.indexOf(LT, at);
     if (next < 0 || next > close) next = close;
-    text += unescape(decode(bytes, at, next));
+    text += characters(decode(bytes, at, next));
     if (next === close) break;
     const end = skip.get(next) ?? skipMarkup(bytes, next);
     if (bytes[next + 1] === BANG && bytes[next + 2] === 91) text += decode(bytes, next + 9, end - 3);

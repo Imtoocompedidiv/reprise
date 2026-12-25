@@ -5,7 +5,7 @@
 import { A, B, type Merge, O } from "./merge.ts";
 import type { PackageDraft, Relation } from "./package.ts";
 import { type Note, type Notice, notesPart, type PlannedTable, routeAcross, routeOf, type SheetPlan, stay } from "./plan.ts";
-import { address, readRange, writeRange } from "./refs.ts";
+import { address, readRange, writeArea } from "./refs.ts";
 import type { Result, ResultSheet } from "./result.ts";
 import { moveCell, rewrite, type Route } from "./rewrite.ts";
 import type { StyleWriter } from "./styles.ts";
@@ -41,6 +41,12 @@ function moveChart(bytes: Uint8Array, route: Route): Uint8Array {
   }
   return edits.apply();
 }
+/** Moves the end of a link that leads to a place in the workbook. */
+function moveLink(target: string, route: Route): string {
+  if (!target.startsWith("#")) return target;
+  const moved = route.transport.text(route, route.formulas.add(target.slice(1)));
+  return moved.includes("#REF!") ? target : `#${moved}`;
+}
 /** Moves the corners of the objects of a drawing. Rows and columns are counted from 0 there. */
 function moveAnchors(edits: Edits, root: Element, route: Route) {
   for (const anchor of root.children)
@@ -66,7 +72,7 @@ export async function graft({ merge, draft }: PartsTarget, version: number, path
   if (/chart/i.test(type) && path.endsWith(".xml")) draft.add(to, moveChart(pack.part(path), route), type);
   else draft.copy(to, pack.entries.get(pack.spelling(path))!, type);
   for (const r of pack.relations(path)) {
-    if (r.external) draft.relate(to, r.fullType, r.target, true, r.id);
+    if (r.external) draft.relate(to, r.fullType, moveLink(r.target, route), true, r.id);
     else if (COPIED.has(r.type) && pack.has(r.target)) draft.relate(to, r.fullType, await graft({ merge, draft } as PartsTarget, version, r.target, route, done), false, r.id);
   }
   return to;
@@ -91,7 +97,7 @@ function readShapes({ merge, sheet }: PartsTarget, v: number, route: Route | und
   const moved = edits.apply(), relations = pack.relations(relation.target);
   const digest = (id: string) => {
     const r = relations.find((x) => x.id === id);
-    if (!r || r.external || !pack.has(r.target)) return r?.target ?? "";
+    if (!r || r.external || !pack.has(r.target)) return r ? moveLink(r.target, route) : "";
     if (r.type === "chart") {
       const chart = moveChart(pack.part(r.target), route);
       return canonical(chart, parse(chart));
@@ -136,6 +142,11 @@ export async function writeDrawing(target: PartsTarget): Promise<string | undefi
     moveAnchors(edits!, a.root, a.route);
     // The charts of A read cells that B may have moved.
     for (const r of merge.books[A].package.relations(a.path)) {
+      const link = moveLink(r.target, a.route);
+      if (link !== r.target) {
+        draft.unrelate(a.path, r.id);
+        draft.relate(a.path, r.fullType, link, true, r.id);
+      }
       if (r.type !== "chart" || r.external) continue;
       const before = draft.current(r.target), after = moveChart(before, a.route);
       if (after.length !== before.length || after.some((x, i) => x !== before[i])) draft.set(r.target, after);
@@ -175,7 +186,7 @@ export async function writeDrawing(target: PartsTarget): Promise<string | undefi
         if (!link.name.startsWith("r:")) continue;
         const r = pack.relations(b!.path).find((x) => x.id === link.value);
         if (!r) continue;
-        own.replace(link.from, link.to, r.external ? draft.relate(home, r.fullType, r.target, true) : draft.relate(home, r.fullType, await graft(target, B, r.target, b!.route, done)));
+        own.replace(link.from, link.to, r.external ? draft.relate(home, r.fullType, moveLink(r.target, b!.route), true) : draft.relate(home, r.fullType, await graft(target, B, r.target, b!.route, done)));
       }
     }
     markup += transplant(own.markup(shape.element), b!.root, a?.root ?? b!.root);
@@ -279,10 +290,9 @@ export function writeNotes(target: PartsTarget): string | undefined {
 
   if (mine && !foreign) {
     if (!edits.empty) draft.set(mine.path, edits.apply());
-    if (boxes) {
-      if (after !== before) draft.set(boxes.target, encode(after));
-      return undefined;
-    }
+    if (boxes && after !== before) draft.set(boxes.target, encode(after));
+    // Some files have notes without boxes: they get some with the first note that is added.
+    if (boxes || !added.length) return undefined;
   } else {
     const to = draft.freePath("xl/comments1.xml");
     draft.add(to, edits.apply(), "application/vnd.openxmlformats-officedocument.spreadsheetml.comments+xml");
@@ -351,7 +361,7 @@ export function writeTables(target: PartsTarget): { relations: string[]; changed
 function editTable({ merge, result, sheet }: PartsTarget, table: PlannedTable, edits: Edits) {
   const { source, range, columns } = table, { root, bytes } = source, s = sheet.merge;
   const route = routeOf(merge, s, table.version)!;
-  edits.set(root, "ref", writeRange(range));
+  edits.set(root, "ref", writeArea(range));
   for (const e of root.children) {
     const filtered = e.local === "autoFilter" ? { ...range, r2: range.r2 - (table.totals ? 1 : 0) } : undefined;
     if ((filtered || e.local === "sortState") && !rewrite(edits, e, route, filtered)) edits.remove(e);

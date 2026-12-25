@@ -77,7 +77,8 @@ export class Package {
       const file = relationsPath(path);
       list = !this.has(file) ? [] : childrenOf(parse(this.part(file)), "Relationship").map((element) => {
         const get = (name: string) => attribute(element, name) ?? "";
-        const external = get("TargetMode") === "External";
+        // "#Sheet1!A1" is a place in the workbook, not a part of the package.
+        const external = get("TargetMode") === "External" || get("Target").startsWith("#");
         return {
           id: get("Id"), fullType: get("Type"), type: get("Type").slice(get("Type").lastIndexOf("/") + 1),
           target: external ? get("Target") : this.spelling(resolve(path, get("Target"))), external, element,
@@ -202,7 +203,7 @@ export class PackageDraft {
   #writeRelations(from: string) {
     const path = this.original.spelling(relationsPath(from));
     const markup = (this.#added.get(from) ?? []).map(({ id, type, target, external }) =>
-      `<Relationship Id="${escapeAttribute(id)}" Type="${escapeAttribute(type)}" Target="${escapeAttribute(external ? target : relative(from, target))}"${external ? ' TargetMode="External"' : ""}/>`).join("");
+      `<Relationship Id="${escapeAttribute(id)}" Type="${escapeAttribute(type)}" Target="${escapeAttribute(external ? target : relative(from, target))}"${external && !target.startsWith("#") ? ' TargetMode="External"' : ""}/>`).join("");
     if (!this.original.has(path)) {
       if (markup) this.set(path, encode(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${markup}</Relationships>`));
       return;

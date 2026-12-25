@@ -5,7 +5,7 @@
 import type { Calculation } from "./calculate.ts";
 import { ARRAY, DATA_TABLE, isBlock, offsetFormula, SHARED, SHARED_MASTER, SPILLED } from "./grid.ts";
 import { A, B, type Merge, O } from "./merge.ts";
-import { address, MAX_COLUMN, type Range, writeRange } from "./refs.ts";
+import { address, MAX_COLUMN, type Range, readRange, writeArea } from "./refs.ts";
 import type { Result, ResultFormula, ResultSheet } from "./result.ts";
 import { moveCell } from "./rewrite.ts";
 import type { StyleWriter } from "./styles.ts";
@@ -170,7 +170,10 @@ function shareAgain({ result, sheet, version }: SheetTarget, own: Sheet) {
       hull.c1 = Math.min(hull.c1, f.column);
       hull.c2 = Math.max(hull.c2, f.column);
     }
-    if (!alone) shared.set(master, writeRange(hull));
+    // The range may be larger than what uses it. It stays as it is where nothing moved.
+    const stated = grid.formulas[-grid.content[master.at[version]] - 1].range, before = readRange(stated);
+    const still = before && before.r1 <= master.row && before.c1 <= hull.c1 && before.r2 >= hull.r2 && before.c2 >= hull.c2 && members.every(({ f, k }) => grid.column[k] === f.column && k >= grid.start[f.row] && k < grid.start[f.row + 1]);
+    if (still || !alone) shared.set(master, still ? stated : writeArea(hull));
   }
   return shared;
 }
@@ -215,7 +218,7 @@ export function writeData(target: SheetTarget): { bytes: Uint8Array; formulasMov
     if (g.kind === SHARED) return shared.get(f) === "";
     if (result.text(f) !== formulas.texts[g.id]) return false;
     if (g.kind === SHARED_MASTER) return shared.get(f) === g.range.replaceAll("$", "");
-    return !isBlock(f.kind) || (!!f.range && writeRange(f.range) === g.range.replaceAll("$", ""));
+    return !isBlock(f.kind) || (!!f.range && writeArea(f.range) === g.range.replaceAll("$", ""));
   };
   const formulaMarkup = (f: ResultFormula, inCarrier: number): string => {
     if (f.kind === SPILLED) return "";
@@ -225,14 +228,16 @@ export function writeData(target: SheetTarget): { bytes: Uint8Array; formulasMov
       const element = cell.children.find((c) => c.local === "f")!;
       const route = merge.transports[merge.homeOf(sheet.merge, f.version)].route(from.name)!;
       const attributes = element.attributes.map(({ name, value }) => {
-        const moved = name === "ref" ? writeRange(f.range ?? { r1: f.row, r2: f.row, c1: f.column, c2: f.column }) : name === "r1" || name === "r2" ? moveCell(route, value) : value;
+        const moved = name === "ref" ? writeArea(f.range ?? { r1: f.row, r2: f.row, c1: f.column, c2: f.column }) : name === "r1" || name === "r2" ? moveCell(route, value) : value;
         return ` ${name}="${escapeAttribute(moved)}"`;
       });
       return `<${p}f${attributes.join("")}>${f.kind === DATA_TABLE ? "" : text}</${p}f>`;
     }
     const range = shared.get(f), g = inCarrier >= 0 ? grid.formulas[-grid.content[inCarrier] - 1] : undefined;
-    if (range === undefined || !g) return `<${p}f>${text}</${p}f>`;
-    return range ? `<${p}f t="shared" ref="${range}" si="${g.group}">${text}</${p}f>` : `<${p}f t="shared" si="${g.group}"/>`;
+    const from = f.version >= 0 ? sheet.merge.sheets[f.version]!.grid : undefined;
+    const manner = from?.formulas[-from.content[f.at[f.version]] - 1]?.manner ?? "";
+    if (range === undefined || !g) return `<${p}f${manner}>${text}</${p}f>`;
+    return range ? `<${p}f t="shared"${manner} ref="${range}" si="${g.group}">${text}</${p}f>` : `<${p}f t="shared"${manner} si="${g.group}"/>`;
   };
   /** Attributes of a cell that point to a table of the workbook, such as those of a dynamic array. */
   const metadata = (f: ResultFormula | undefined, inCarrier: number): string => {

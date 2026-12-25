@@ -50,7 +50,7 @@ function questionsAbout(whole: (column: number) => Ref, total: Ref): ((random: R
     (r) => ["DATE(2026,", `${r.int(1, 30)},${r.int(1, 60)})+YEAR(46000+${n(r)})*MONTH(46000+${n(r)})-DAY(46000+${n(r)})`],
     () => ["ROWS(", amount(), ")*COLUMNS(", { ...label(), toColumn: AMOUNT }, ")"],
     () => ["SUMPRODUCT((", quantity(), ">100)*", price(), ")"],
-    (r) => ["TRIM(\"  a  b \")&REPT(\"-\",", `${k(r)})&(`, total, ">1)"],
+    (r) => ["TRIM(\"  a  b \")&REPT(\"-\",", `${k(r)})&IF(`, total, ">1,\"y\",\"n\")"],
     (r) => ["PRODUCT(1.01,", k(r), ",2)-SQRT(", n(r), ")+-2^2"],
     (r) => ["(", total, `=0)+("a"<"${word(r)}")+1/${n(r)}`],
     (r) => ["1/(", total, "-", total, `)+${n(r)}`],

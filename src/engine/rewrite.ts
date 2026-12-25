@@ -5,7 +5,7 @@
  */
 import type { Formulas } from "./formula.ts";
 import { offsetFormula } from "./grid.ts";
-import { MAX_COLUMN, MAX_ROW, type Range, readRange, writeRange } from "./refs.ts";
+import { MAX_COLUMN, MAX_ROW, type Range, readRange, writeArea } from "./refs.ts";
 import type { SheetRoute, Transport } from "./transport.ts";
 import { attribute, childrenOf, type Edits, type Element, textOf } from "./xml.ts";
 
@@ -26,7 +26,11 @@ export function moveRanges(route: SheetRoute, ranges: Range[]): Range[] {
     return rows.flatMap(([r1, r2]) => columns.map(([c1, c2]) => ({ r1, r2, c1, c2 })));
   });
 }
-const moveList = (route: SheetRoute, text: string) => moveRanges(route, readRanges(text)).map(writeRange).join(" ");
+/** A list as text. What does not move keeps its words. */
+const moveList = (route: SheetRoute, text: string) => text.trim().split(/\s+/).flatMap((word) => {
+  const range = readRange(word), after = range ? moveRanges(route, [range]).map(writeArea) : [];
+  return after.length === 1 && after[0] === writeArea(range!) ? [word] : after;
+}).join(" ");
 
 /**
  * Formulas of a rule are written for the first cell of its range. If that cell is gone or if another
@@ -64,7 +68,7 @@ export function rewrite(edits: Edits, element: Element, route: Route, filtered?:
     const before = readRanges(sqref), after = moveRanges(route, before);
     if (!before.length) return true;
     if (!after.length) return false;
-    const text = after.map(writeRange).join(" ");
+    const text = moveList(route, sqref);
     if (list) setText(list, text);
     else if (text !== sqref) edits.set(element, "sqref", text);
     const visit = (e: Element) => {
@@ -81,8 +85,9 @@ export function rewrite(edits: Edits, element: Element, route: Route, filtered?:
       const range = readRange(get("ref") ?? "");
       if (!range) return true;
       const after = moveRange(route, range);
-      if (!after || (after.r1 === after.r2 && after.c1 === after.c2)) return false;
-      edits.set(element, "ref", writeRange(after));
+      const size = (r: Range) => (r.r2 - r.r1 + 1) * (r.c2 - r.c1 + 1);
+      if (!after || (size(after) === 1 && size(range) > 1)) return false;
+      if (writeArea(after) !== writeArea(range)) edits.set(element, "ref", writeArea(after));
       return true;
     }
     case "autoFilter": case "sortState": {
@@ -90,7 +95,7 @@ export function rewrite(edits: Edits, element: Element, route: Route, filtered?:
       const after = filtered ?? (range && moveRange(route, range));
       if (!range) return true;
       if (!after) return false;
-      edits.set(element, "ref", writeRange(after));
+      edits.set(element, "ref", writeArea(after));
       // Filtered columns are counted from the first column of the range.
       for (const c of childrenOf(element, "filterColumn")) {
         const column = route.columns.at(range.c1 + Number(attribute(c, "colId")));
@@ -122,13 +127,13 @@ export function rewrite(edits: Edits, element: Element, route: Route, filtered?:
           const split = Number(get(name) ?? 0);
           if (!split) return to;
           const now = axis.at(split) || split;
-          edits.set(element, name, String(now));
-          return top === split + 1 ? now + 1 : Math.max(to, now + 1);
+          if (now !== split) edits.set(element, name, String(now));
+          return top <= split ? to : top === split + 1 ? now + 1 : Math.max(to, now + 1);
         };
         moved.r1 = moved.r2 = place("ySplit", route.rows, cell.r1, moved.r1);
         moved.c1 = moved.c2 = place("xSplit", route.columns, cell.c1, moved.c1);
       }
-      edits.set(element, "topLeftCell", writeRange(moved));
+      edits.set(element, "topLeftCell", writeArea(moved));
       return true;
     }
     case "selection": {
@@ -180,5 +185,5 @@ export function moveCell(route: SheetRoute, text: string): string {
     return i;
   };
   const r = next(route.rows, cell.r1, MAX_ROW), c = next(route.columns, cell.c1, MAX_COLUMN);
-  return writeRange({ r1: r, r2: r, c1: c, c2: c });
+  return writeArea({ r1: r, r2: r, c1: c, c2: c });
 }
