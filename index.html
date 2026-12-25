@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Reprise: three-way merge for spreadsheets</title>
+    <meta name="description" content="Merge two versions of an .xlsx workbook that started from the same file. Changes of both sides are kept, only real conflicts are asked. Files stay on your computer.">
+    <meta name="theme-color" content="#eaf0ef">
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+    <link rel="preload" href="/src/page/fonts/archivo-latin.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="stylesheet" href="/src/page/style.css">
+  </head>
+  <body>
+    <header>
+      <h1><img src="/wordmark.svg" alt="Reprise" width="180" height="40"></h1>
+      <dl id="versions">
+        <div class="o"><dt data-text="base"></dt><dd></dd></div>
+        <div class="a"><dt>A</dt><dd></dd></div>
+        <div class="b"><dt>B</dt><dd></dd></div>
+      </dl>
+      <div class="tools">
+        <button id="undo" class="icon" data-label="undo" disabled><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7 4L3 8l4 4M3.5 8H12a4.5 4.5 0 0 1 0 9H8"/></svg></button>
+        <button id="redo" class="icon" data-label="redo" disabled><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M13 4l4 4-4 4M16.5 8H8a4.5 4.5 0 0 0 0 9h4"/></svg></button>
+        <button id="download" class="main" disabled><span class="long" data-text="download"></span><span class="short" data-text="downloadShort"></span></button>
+        <div id="languages" role="group" data-label="language">
+          <button lang="fr" value="fr" aria-label="Français">FR</button>
+          <button lang="en" value="en" aria-label="English">EN</button>
+        </div>
+        <button id="help" class="icon" data-label="help"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6.8 7.2a3.2 3.2 0 1 1 4.9 2.7c-1.1.7-1.7 1.2-1.7 2.6M10 15.8v.2"/></svg></button>
+      </div>
+    </header>
+
+    <section id="welcome">
+      <p id="intro" data-text="intro"></p>
+      <p id="story"></p>
+      <div class="doors">
+        <button id="own" class="main" data-text="own"></button>
+        <div role="group" data-label="examples">
+          <button value="fair" data-text="fair"></button>
+          <button value="tender" data-text="tender"></button>
+        </div>
+      </div>
+    </section>
+
+    <main>
+      <section id="inspector" data-label="cellDetails">
+        <div id="where"></div>
+        <ul id="facts"></ul>
+        <div id="choices"></div>
+      </section>
+      <div id="stage">
+        <div id="grid" role="grid" tabindex="0" data-label="grid" aria-readonly="true"></div>
+        <canvas id="strip" aria-hidden="true"></canvas>
+        <div id="notice" hidden></div>
+      </div>
+      <footer>
+        <div id="tabs" role="tablist" data-label="sheets"></div>
+        <button id="gaps" hidden></button>
+        <label id="formulas"><input type="checkbox"><span data-text="formulas"></span></label>
+      </footer>
+    </main>
+
+    <p id="live" class="unseen" role="status"></p>
+    <dialog id="files" aria-labelledby="files-title"></dialog>
+    <dialog id="rules" aria-labelledby="rules-title"></dialog>
+    <dialog id="saved" aria-labelledby="saved-title"></dialog>
+    <noscript><p>Reprise needs JavaScript: the merge runs in this page. / Reprise a besoin de JavaScript : la fusion se fait dans cette page.</p></noscript>
+    <script type="module" src="/src/page/main.ts"></script>
+  </body>
+</html>

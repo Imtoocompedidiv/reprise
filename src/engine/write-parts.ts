@@ -99,8 +99,11 @@ function readShapes({ merge, sheet }: PartsTarget, v: number, route: Route | und
     const r = relations.find((x) => x.id === id);
     if (!r || r.external || !pack.has(r.target)) return r ? moveLink(r.target, route) : "";
     if (r.type === "chart") {
-      const chart = moveChart(pack.part(r.target), route);
-      return canonical(chart, parse(chart));
+      // The values that a chart keeps are those of its cells, which are merged on their own.
+      const chart = moveChart(pack.part(r.target), route), bare = new Edits(chart);
+      for (const e of descendants(parse(chart))) if (/Cache$/.test(e.local)) bare.remove(e);
+      const shape = bare.apply();
+      return canonical(shape, parse(shape));
     }
     const { crc, size } = pack.entries.get(pack.spelling(r.target))!;
     return `${crc}:${size}`;

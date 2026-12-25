@@ -60,6 +60,6 @@ try {
   process.exitCode = await main();
 } catch (problem) {
   if (!(problem instanceof WorkbookError) && !(problem instanceof Error && ("code" in problem))) throw problem;
-  console.error(problem.message);
+  console.error(`${problem instanceof WorkbookError && problem.file ? `${problem.file}: ` : ""}${problem.message}`);
   process.exitCode = 2;
 }

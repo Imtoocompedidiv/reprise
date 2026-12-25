@@ -2,6 +2,7 @@
  * Writes the rows, cells and columns of a sheet of the result into the part of the workbook that carries it.
  * A cell that says what it said, where it was, leaves with its own bytes.
  */
+import { type Attributes, columnsOf, mergeAttributes, rowVersions, sameAttributes } from "./attributes.ts";
 import type { Calculation } from "./calculate.ts";
 import { ARRAY, DATA_TABLE, isBlock, offsetFormula, SHARED, SHARED_MASTER, SPILLED } from "./grid.ts";
 import { A, B, type Merge, O } from "./merge.ts";
@@ -11,7 +12,7 @@ import { moveCell } from "./rewrite.ts";
 import type { StyleWriter } from "./styles.ts";
 import { BOOLEAN, ERROR, NUMBER } from "./values.ts";
 import type { Sheet, Workbook } from "./workbook.ts";
-import { attribute, concat, type Edits, type Element, encode, escapeAttribute, escapeText, flag, parseElement, readTag } from "./xml.ts";
+import { attribute, concat, type Edits, type Element, encode, escapeAttribute, escapeText, parseElement, readTag } from "./xml.ts";
 
 /** Prefix that a part gives to the elements of the spreadsheet namespace, with its colon. */
 export const prefixOf = (root: Element) => root.name.slice(0, root.name.length - root.local.length);
@@ -324,50 +325,9 @@ function sameMetadata(merge: Merge, version: number): boolean {
   return !!x && !!y && x.crc === y.crc && x.size === y.size;
 }
 
-// Attributes of rows and columns -----------------------------------------------------------------------
-
-type Attributes = Map<string, string>;
-/**
- * Three-way merge of the attributes of a row or a column. Sizes are not worth a question: when both sides
- * changed one, the larger wins, and what one side shows is shown.
- */
-function mergeAttributes(o: Attributes | undefined, a: Attributes | undefined, b: Attributes | undefined): Attributes {
-  if (!a || !b) return a ?? b ?? o ?? new Map();
-  const out: Attributes = new Map(), base = o ?? new Map<string, string>();
-  for (const name of new Set([...base.keys(), ...a.keys(), ...b.keys()])) {
-    const [x, y, z] = [base.get(name), a.get(name), b.get(name)];
-    let value = y === z || z === x ? y : y === x ? z : undefined;
-    if (y !== z && y !== x && z !== x) {
-      if (name === "hidden") value = undefined;
-      else if (name === "style" || name === "s") value = x;
-      else value = [y, z].filter((v) => v !== undefined).sort((p, q) => Number(q) - Number(p))[0];
-    }
-    if (value !== undefined) out.set(name, value);
-  }
-  return out;
-}
-const sameAttributes = (x: Attributes, y: Attributes) => x.size === y.size && [...x].every(([k, v]) => y.get(k) === v);
-
-/** Reads the attributes of a row. Its style is replaced by the number of the format it stands for. */
-function readRow(book: Workbook, element: Element | undefined): Attributes {
-  const out: Attributes = new Map();
-  if (!element) return out;
-  const custom = flag(element, "customHeight"), styled = flag(element, "customFormat");
-  for (const { name, value } of element.attributes) {
-    if (name === "r" || name === "spans" || name.includes(":")) continue;
-    // A height that nobody set is computed again by the program that opens the file.
-    if (name === "ht" && !custom) continue;
-    if (name === "s" ? !styled : value === "0" || value === "false") continue;
-    out.set(name, name === "s" ? String(book.styles.format(Number(value))) : value === "true" ? "1" : value);
-  }
-  return out;
-}
 /** Attributes to write on a row, or undefined when those it carries are right. */
 function rowAttributes({ merge, sheet, version, foreign, styles }: SheetTarget, item: number): string | undefined {
-  const s = sheet.merge, { o, a, b } = s.rows.items, places = [o[item], a[item], b[item]];
-  const read = [O, A, B].map((v) => (s.sheets[v] && places[v] ? readRow(merge.books[merge.homeOf(s, v)], s.sheets[v]!.grid.rowElements.get(places[v])) : undefined));
-  const own = read[version];
-  const merged = mergeAttributes(read[O], read[A], read[B]);
+  const { read, merged } = rowVersions(merge, sheet.merge, item), own = read[version];
   if (own && !foreign && sameAttributes(own, merged)) return undefined;
   return writeAttributes(merged, "s", styles);
 }
@@ -375,30 +335,12 @@ function writeAttributes(attributes: Attributes, style: string, styles: StyleWri
   return [...attributes].map(([name, value]) => ` ${name}="${escapeAttribute(name === style ? String(styles.index(Number(value))) : value)}"`).join("");
 }
 
-function readColumn(book: Workbook, element: Element | undefined): Attributes | undefined {
-  if (!element) return undefined;
-  const out: Attributes = new Map();
-  for (const { name, value } of element.attributes) {
-    if (name === "min" || name === "max" || name.includes(":") || ((value === "0" || value === "false") && name !== "width" && name !== "style")) continue;
-    if (name === "style") {
-      const format = book.styles.format(Number(value));
-      if (format !== book.styles.format(0)) out.set(name, String(format));
-    } else out.set(name, name === "width" ? String(Number(Number(value).toFixed(3))) : value === "true" ? "1" : value);
-  }
-  return out;
-}
 /** Writes <cols>, or returns undefined when nothing in it changes. */
 export function writeColumns({ merge, sheet, version, foreign, styles }: SheetTarget): string | undefined {
   const s = sheet.merge, p = prefixOf(s.sheets[version]!.root);
   const versions = [O, A, B].map((v) => {
-    const own = s.sheets[v];
-    if (!own) return undefined;
-    const elements: (Attributes | undefined)[] = Array(MAX_COLUMN + 1), raw: (Element | undefined)[] = Array(MAX_COLUMN + 1);
-    for (const e of own.elements.find((x) => x.local === "cols")?.children ?? []) {
-      const attributes = readColumn(merge.books[merge.homeOf(s, v)], e);
-      for (let c = Number(attribute(e, "min")); c <= Math.min(MAX_COLUMN, Number(attribute(e, "max"))); c++) [elements[c], raw[c]] = [attributes, e];
-    }
-    return { elements, raw, map: s.columns.maps[v] };
+    const read = columnsOf(merge, s, v);
+    return read && { ...read, map: s.columns.maps[v] };
   });
   const own = versions[version]!, nothing: Attributes = new Map();
   let same = !foreign, markup = "", run = { from: 1, text: "" };
@@ -409,21 +351,21 @@ export function writeColumns({ merge, sheet, version, foreign, styles }: SheetTa
   for (let c = 1; c <= MAX_COLUMN; c++) {
     const [o, a, b] = versions.map((v) => {
       const place = v?.map.back(c);
-      return place ? (v!.elements[place] ?? nothing) : undefined;
+      return place ? (v!.attributes[place] ?? nothing) : undefined;
     });
     const mine = own.map.back(c);
     let text: string;
     if ((a === b || !a || !b || b === o) && (version === A ? a : b) === (a ?? b ?? o) && !foreign && mine) {
       // Nothing to merge: the carrier's own words are kept.
-      text = (own.raw[mine]?.attributes ?? []).filter((x) => x.name !== "min" && x.name !== "max").map((x) => ` ${x.name}="${escapeAttribute(x.value)}"`).join("");
+      text = (own.elements[mine]?.attributes ?? []).filter((x) => x.name !== "min" && x.name !== "max").map((x) => ` ${x.name}="${escapeAttribute(x.value)}"`).join("");
       if (mine !== c && text) same = false;
     } else {
       const merged = mergeAttributes(o, a, b), key = [...merged].join("|");
       let written = texts.get(key);
       if (written === undefined) texts.set(key, (written = merged.size ? writeAttributes(merged, "style", styles) : ""));
       text = written;
-      if (!mine ? merged.size : !sameAttributes(own.elements[mine] ?? nothing, merged)) same = false;
-      else if (!foreign && mine) text = (own.raw[mine]?.attributes ?? []).filter((x) => x.name !== "min" && x.name !== "max").map((x) => ` ${x.name}="${escapeAttribute(x.value)}"`).join("");
+      if (!mine ? merged.size : !sameAttributes(own.attributes[mine] ?? nothing, merged)) same = false;
+      else if (!foreign && mine) text = (own.elements[mine]?.attributes ?? []).filter((x) => x.name !== "min" && x.name !== "max").map((x) => ` ${x.name}="${escapeAttribute(x.value)}"`).join("");
     }
     if (text !== run.text) {
       close(c - 1);
@@ -432,7 +374,7 @@ export function writeColumns({ merge, sheet, version, foreign, styles }: SheetTa
   }
   close(MAX_COLUMN);
   // Columns that carried something and are gone.
-  const lost = own.raw.some((e, c) => e && !s.columns.maps[version].at(c));
+  const lost = own.elements.some((e, c) => e && !s.columns.maps[version].at(c));
   if (same && !lost) return undefined;
   return markup ? `<${p}cols>${markup}</${p}cols>` : "";
 }

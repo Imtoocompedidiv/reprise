@@ -8,14 +8,17 @@ The merge has to find by itself which rows were inserted and deleted, and to end
 Needs LibreOffice and its Python bridge (python3-uno).
 """
 import collections
+import contextlib
 import hashlib
 import os
 import pathlib
 import random
 import re
 import shutil
+import signal
 import subprocess
 import sys
+import threading
 import time
 
 import uno
@@ -28,23 +31,46 @@ from corpus import SOURCES
 from libreoffice import CONFIGURATION, same
 
 
-def start(folder):
-    """LibreOffice with a profile of its own, answering on a pipe."""
-    profile = folder / "profile"
-    (profile / "user").mkdir(parents=True, exist_ok=True)
-    (profile / "user" / "registrymodifications.xcu").write_text(CONFIGURATION, encoding="utf-8")
-    soffice = shutil.which("soffice") or shutil.which("libreoffice")
-    process = subprocess.Popen([soffice, f"-env:UserInstallation={profile.resolve().as_uri()}", "--headless", "--norestore", "--accept=pipe,name=reprise;urp;"],
-                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    local = uno.getComponentContext()
-    resolver = local.ServiceManager.createInstanceWithContext("com.sun.star.bridge.UnoUrlResolver", local)
-    for _ in range(120):
+class Office:
+    """LibreOffice with a profile of its own, answering on a pipe. A few files of these corpora keep it busy
+    for ever: it is then stopped, and another one is started for the next file."""
+
+    def __init__(self, folder):
+        self.profile = folder / "profile"
+        (self.profile / "user").mkdir(parents=True, exist_ok=True)
+        (self.profile / "user" / "registrymodifications.xcu").write_text(CONFIGURATION, encoding="utf-8")
+        self.process = None
+
+    def start(self):
+        soffice = shutil.which("soffice") or shutil.which("libreoffice")
+        self.process = subprocess.Popen([soffice, f"-env:UserInstallation={self.profile.resolve().as_uri()}", "--headless", "--norestore", "--accept=pipe,name=reprise;urp;"],
+                                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        local = uno.getComponentContext()
+        resolver = local.ServiceManager.createInstanceWithContext("com.sun.star.bridge.UnoUrlResolver", local)
+        for _ in range(120):
+            try:
+                context = resolver.resolve("uno:pipe,name=reprise;urp;StarOffice.ComponentContext")
+                self.desktop = context.ServiceManager.createInstanceWithContext("com.sun.star.frame.Desktop", context)
+                return
+            except Exception:  # Not listening yet.
+                time.sleep(0.5)
+        raise SystemExit("LibreOffice does not answer")
+
+    def stop(self):
+        if self.process and self.process.poll() is None:
+            os.killpg(self.process.pid, signal.SIGKILL)
+            self.process.wait()
+
+    @contextlib.contextmanager
+    def working(self, seconds):
+        if not self.process or self.process.poll() is not None:
+            self.start()
+        watch = threading.Timer(seconds, self.stop)
+        watch.start()
         try:
-            context = resolver.resolve("uno:pipe,name=reprise;urp;StarOffice.ComponentContext")
-            return process, context.ServiceManager.createInstanceWithContext("com.sun.star.frame.Desktop", context)
-        except Exception:  # Not listening yet.
-            time.sleep(0.5)
-    raise SystemExit("LibreOffice does not answer")
+            yield self.desktop
+        finally:
+            watch.cancel()
 
 
 def options(**values):
@@ -183,7 +209,7 @@ def main():
     corpus, work, wanted = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2]), int([*sys.argv, 200][3])
     work.mkdir(parents=True, exist_ok=True)
     count, labels, problems = collections.Counter(), {}, []
-    process, desktop = start(work)
+    office = Office(work)
     try:
         for source, (_, _, path, _) in SOURCES.items():
             for file in sorted((corpus / source / path).glob("*.xls[xm]")):
@@ -191,12 +217,13 @@ def main():
                     continue
                 name = hashlib.sha256(f"{source}/{file.name}".encode()).hexdigest()[:12]
                 try:
-                    made = prepare(desktop, file, name, work, count)
+                    with office.working(60) as desktop:
+                        made = prepare(desktop, file, name, work, count)
                     if made:
                         labels[name] = (f"{source}/{file.name}", *made)
                 except Exception as problem:  # Damaged files are part of these corpora.
                     count["not edited by LibreOffice"] += 1
-                    print(f"left out {source}/{file.name}: {str(problem)[:120]}")
+                    print(f"left out {source}/{file.name}: {str(problem)[:120]}", flush=True)
                     for side in ("base", "a", "b", "expected"):
                         (work / f"{name}-{side}.xlsx").unlink(missing_ok=True)
         subprocess.run(["node", str(pathlib.Path(__file__).parent / "support" / "merge-folder.ts"), str(work)], check=True)
@@ -207,19 +234,14 @@ def main():
                 problems.append(f"{label}: not merged")
                 continue
             try:
-                document = load(desktop, merged)
-                try:
+                with office.working(180) as desktop:
+                    document = load(desktop, merged)
                     save(document, work / f"{name}-again.xlsx")
-                finally:
                     document.close(True)
             except Exception as problem:
                 problems.append(f"{label}: LibreOffice does not open the merged file: {str(problem)[:100]}")
     finally:
-        try:
-            desktop.terminate()
-        except Exception:  # The bridge falls with the process it leads to.
-            pass
-        process.wait(30)
+        office.stop()
 
     for name, (label, title, edits) in labels.items():
         again, expected = work / f"{name}-again.xlsx", work / f"{name}-expected.xlsx"

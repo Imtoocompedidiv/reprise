@@ -106,9 +106,21 @@ function writeNumber(value: number, tokens: string[], words: Words): string {
   const least = places(whole).filter((t) => t === "0").length;
   integer = integer === "0" && !least ? "" : integer.padStart(least, "0");
   if (grouping) integer = grouped(integer, words.group);
+  // "# ##0" puts a space of its own between the digits.
+  const start = whole.findIndex((t) => /^[0#?]$/.test(t)), between = (i: number) => i > start && i < digitsEnd && whole[i][0] === '"';
+  if (whole.some((_, i) => between(i))) {
+    let left = integer;
+    integer = "";
+    for (let i = digitsEnd; i >= start; i--) {
+      if (between(i)) integer = whole[i].slice(1) + integer;
+      else if (i === start) integer = left + integer;
+      else if (whole[i] !== ",") [left, integer] = [left.slice(0, -1), left.slice(-1) + integer];
+    }
+  }
 
   let out = "", written = false;
   tokens.forEach((t, i) => {
+    if (between(i)) return;
     if (t[0] === '"') out += t.slice(1);
     else if (t === "%") out += "%";
     else if (/^[0#?]$/.test(t) && !written && (exponent < 0 || i < exponent)) {

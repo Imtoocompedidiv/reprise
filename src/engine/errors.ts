@@ -15,6 +15,8 @@ export type Refusal = keyof typeof MESSAGES;
 export class WorkbookError extends Error {
   readonly code: Refusal;
   readonly detail: string;
+  /** Name of the file at fault, when there is one. */
+  file?: string;
   constructor(code: Refusal, detail = "") {
     super(detail ? `${MESSAGES[code]} (${detail})` : MESSAGES[code]);
     this.name = "WorkbookError";

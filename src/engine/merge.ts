@@ -666,7 +666,7 @@ export class Merge {
     if (fa !== undefined && fb !== undefined) {
       if (fo === undefined) cell.format = fa === fb ? BY_BOTH : BY_A;
       else cell.format = fa !== fo && fb !== fo ? (s.formatConflicts.has(key) ? CONFLICT : BY_BOTH) : fa !== fo ? BY_A : fb !== fo ? BY_B : NOBODY;
-    } else cell.format = fa !== undefined ? BY_A : BY_B;
+    } else cell.format = (fa ?? fb) === fo ? NOBODY : fa !== undefined ? BY_A : BY_B;
     return cell;
   }
   #find(s: SheetMerge, row: number, column: number): [number, number, number] {
@@ -898,8 +898,7 @@ export class Merge {
       const id = formulas.add(trimmed.slice(1));
       return { constant: 0, formula: id, version: -1, slots: formulas.slots(id) };
     }
-    const plain = trimmed.replace(/[\s\u00a0\u202f]/g, "").replace(",", ".");
-    if (/^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i.test(plain)) return { constant: values.number(Number(plain)), version: -1 };
+    if (/^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i.test(trimmed)) return { constant: values.number(Number(trimmed)), version: -1 };
     if (/^(true|false)$/i.test(trimmed)) return { constant: values.boolean(/^t/i.test(trimmed)), version: -1 };
     return { constant: values.text(text), version: -1 };
   }
