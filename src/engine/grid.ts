@@ -290,7 +290,7 @@ function spill(grid: Grid) {
   }
 }
 
-/** Text of a string item or an inline string, without its phonetic guide, with the formats of its runs. */
+/** Text of a string item or an inline string, with the formats of its runs. */
 export function readText(bytes: Uint8Array, item: Element, values: Values): number {
   let text = "", runs = "", last = "";
   for (const part of item.children) {
@@ -301,7 +301,12 @@ export function readText(bytes: Uint8Array, item: Element, values: Values): numb
       for (const t of part.children) if (t.local === "t") text += decodeString(textOf(bytes, t));
     }
   }
-  return runs ? values.rich(text, runs, { bytes, from: item.open, to: item.close, prefix: prefixOf(item) }) : values.text(text);
+  const markup = { bytes, from: item.open, to: item.close, prefix: prefixOf(item) };
+  if (runs) return values.rich(text, runs, markup);
+  const id = values.text(text);
+  // The reading guide of a Japanese text goes with it, and does not make another text of it.
+  if (item.children.some((c) => c.local === "rPh")) values.markup.set(id, markup);
+  return id;
 }
 
 /** Index of the cell in a grid, or -1. */

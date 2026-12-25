@@ -60,7 +60,8 @@ const gitMerge = () => {
 };
 const daff = () => {
   const { status } = spawnSync("daff", ["merge", "--output", file("out.csv"), file("base.csv"), file("a.csv"), file("b.csv")], { encoding: "utf8" });
-  const text = readFileSync(file("out.csv"), "utf8");
+  // An empty cell of an added line is written NULL.
+  const text = readFileSync(file("out.csv"), "utf8").replace(/(?<=^|,)NULL(?=,|\r?$)/gm, "");
   return { text, asked: status !== 0 || text.includes("(((") };
 };
 

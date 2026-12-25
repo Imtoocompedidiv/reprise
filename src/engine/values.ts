@@ -1,7 +1,7 @@
 /** Contents of cells, numbered. Two cells of any of the workbooks hold the same thing when they have the same number. */
 export const EMPTY = 0, NUMBER = 1, TEXT = 2, BOOLEAN = 3, ERROR = 4;
 
-/** Where a text with formats of its own was read: what is inside its element, and the prefix used there. */
+/** Where a text that is more than its characters was read: what is inside its element, and the prefix used there. */
 export interface Markup {
   bytes: Uint8Array;
   from: number;

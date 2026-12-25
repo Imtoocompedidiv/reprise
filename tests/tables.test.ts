@@ -1,8 +1,11 @@
 /**
  * Tables of Excel. It refuses a file where a column is not called what its header says, where two columns
- * share a name or where a header is a number, and a formula that names a column must find it.
+ * share a name or where a header is a number, and a formula that names a column must find it. The merged
+ * files go to the folder KEEP, if there is one, to be opened by Excel itself (scripts/excel.ps1).
  */
 import assert from "node:assert/strict";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
 import { mergeWorkbooks, writeMerge } from "../src/engine/index.ts";
 import type { Choice } from "../src/engine/merge.ts";
@@ -16,6 +19,7 @@ const list = (titles: (string | undefined)[], change?: (rows: Table) => void): T
   change?.(rows);
   return rows;
 };
+let kept = 0;
 /** Merges, settles all the conflicts in the same way, and gives the titles and the cells of the file. */
 async function merged(base: Table, a: Table, b: Table, choice?: Choice) {
   const [o, x, y] = await Promise.all([base, a, b].map((rows) => workbook(rows, 5)));
@@ -23,6 +27,7 @@ async function merged(base: Table, a: Table, b: Table, choice?: Choice) {
   const conflicts = merge.pending.length;
   if (choice) merge.choose(merge.pending.map((c) => c.id), choice);
   const { bytes } = await writeMerge(merge), { cells } = (await readPlain(bytes)).sheets[0];
+  if (process.env.KEEP) writeFileSync(join(process.env.KEEP, `table-${++kept}.xlsx`), bytes);
   const [table] = (await readWorkbook(bytes, "", new Context())).sheets[0].tables, names = table.columns.map((c) => c.name);
   assert.deepEqual(names.map((_, i) => cells[`${"ABCDEF"[i]}1`]), names, "the table and its headers");
   assert.equal(new Set(names.map((name) => name.toLowerCase())).size, names.length, "each name once");

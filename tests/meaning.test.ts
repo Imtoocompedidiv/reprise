@@ -72,18 +72,19 @@ test("columns that both sides added under the same title are one column, unless 
   await check(list, note(["Notes", "thin"]), note(["Notes", "thick"]), list.map((row, r) => [row[0], row[1], row[2], ...(["Notes", "thick"].slice(r, r + 1)), ...(["Notes", "thin"].slice(r, r + 1))]));
 });
 
-test("a text with words in bold keeps them, whatever the prefix that each file gives to its elements", async () => {
-  const [base, a] = [list, edit(list, (t) => (t[3][1] = 8))], bold = '<r><rPr><b/></rPr><t>strong</t></r><r><t xml:space="preserve"> rope</t></r>';
-  const inline = await workbook(edit(list, (t) => (t[1][0] = "Bold")));
-  const entries = readZip(inline), plain = new TextDecoder().decode(await unpack(entries.get("sheet.xml")!)).replace("<t>Bold</t>", bold);
-  for (const prefix of ["", "x:"]) {
-    const own = prefix ? plain.replace(/<(\/?)(?=\w)/g, `<$1${prefix}`).replace("xmlns=", "xmlns:x=") : plain;
-    entries.set("sheet.xml", await pack("sheet.xml", new TextEncoder().encode(own)));
-    const [o, x, y] = [await workbook(base), await workbook(a), writeZip(entries.values())];
-    for (const [first, second] of [[x, y], [y, x]]) {
-      const { bytes } = await writeMerge(await mergeWorkbooks({ name: "base", bytes: o }, { name: "a", bytes: first }, { name: "b", bytes: second }));
-      const text = new TextDecoder().decode(await unpack(readZip(bytes).get("sheet.xml")!));
-      assert.match(text.replaceAll(first === y ? prefix : "", ""), /<is><r><rPr><b\/><\/rPr><t>strong<\/t><\/r><r><t xml:space="preserve"> rope<\/t><\/r><\/is>/);
+test("words in bold and reading guides go with their text, whatever the prefix that each file gives to its elements", async () => {
+  const bold = '<r><rPr><b/></rPr><t>strong</t></r><r><t xml:space="preserve"> rope</t></r>', guide = '<t>東京</t><rPh sb="0" eb="2"><t>トウキョウ</t></rPh>';
+  const [o, x] = [await workbook(list), await workbook(edit(list, (t) => (t[3][1] = 8)))];
+  const entries = readZip(await workbook(edit(list, (t) => (t[1][0] = "Here")))), sheet = new TextDecoder().decode(await unpack(entries.get("sheet.xml")!));
+  for (const inside of [bold, guide])
+    for (const prefix of ["", "x:"]) {
+      const plain = sheet.replace("<t>Here</t>", inside), own = prefix ? plain.replace(/<(\/?)(?=\w)/g, `<$1${prefix}`).replace("xmlns=", "xmlns:x=") : plain;
+      entries.set("sheet.xml", await pack("sheet.xml", new TextEncoder().encode(own)));
+      const y = writeZip(entries.values());
+      for (const [a, b] of [[x, y], [y, x]]) {
+        const { bytes } = await writeMerge(await mergeWorkbooks({ name: "base", bytes: o }, { name: "a", bytes: a }, { name: "b", bytes: b }));
+        const merged = new TextDecoder().decode(await unpack(readZip(bytes).get("sheet.xml")!));
+        assert.ok(merged.replaceAll(a === y ? prefix : "", "").includes(`<is>${inside}</is>`), merged);
+      }
     }
-  }
 });
