@@ -57,10 +57,14 @@ def main():
     folder, cases, seed = pathlib.Path(sys.argv[1]), int([*sys.argv, 200][2]), [*sys.argv, "1", "1"][3]
     soffice = shutil.which("soffice") or shutil.which("libreoffice")
     if cases:
-        script = str(pathlib.Path(__file__).parent / "support" / "export.ts")
-        subprocess.run(["node", script, "write", str(folder), str(cases), seed], check=True)
-        recalculate([f for side in ("base", "a", "b") for f in sorted(folder.glob(f"*[13579]-{side}.xlsx"))], folder, soffice)
-        subprocess.run(["node", script, "merge", str(folder)], check=True)
+        support = pathlib.Path(__file__).parent / "support"
+        subprocess.run(["node", str(support / "write-cases.ts"), str(folder), str(cases), seed], check=True)
+        # Half of the cases go through LibreOffice: other markup, and values next to the formulas.
+        inputs = [f for side in ("base", "a", "b") for f in sorted(folder.glob(f"*[13579]-{side}.xlsx"))]
+        saved = recalculate(inputs, folder, soffice)
+        for f in inputs:
+            (saved / f.name).replace(f)
+        subprocess.run(["node", str(support / "merge-folder.ts"), str(folder)], check=True)
     files = sorted(folder.glob("*-merged.xlsx")) + sorted(folder.glob("*-expected.xlsx"))
     start = time.time()
     out = recalculate(files, folder, soffice)

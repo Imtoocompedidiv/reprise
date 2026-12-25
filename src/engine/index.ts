@@ -11,4 +11,5 @@ export async function mergeWorkbooks(base: Source, a: Source, b: Source): Promis
   const [o, x, y] = [await readWorkbook(base.bytes, base.name, context), await readWorkbook(a.bytes, a.name, context), await readWorkbook(b.bytes, b.name, context)];
   return new Merge(context, o, x, y);
 }
+export type { Merge };
 export { writeMerge, type Written } from "./write.ts";

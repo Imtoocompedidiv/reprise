@@ -222,6 +222,8 @@ export class Merge {
         columns = [x.columns, y.columns];
         if (sb) sa ??= o;
         if (sa) sb ??= o;
+        // An empty sheet has its columns already, which two people fill, and no rows yet.
+        if (!o.grid.used && sa && sb) columns = [identity(Math.max(sa.grid.width, sb.grid.width)), identity(Math.max(sa.grid.width, sb.grid.width))];
       } else if (sa && sb) {
         // The base is an empty sheet that has the rows the two sides share.
         const direct = alignGrids(sa.grid, sb.grid, values, formulas);

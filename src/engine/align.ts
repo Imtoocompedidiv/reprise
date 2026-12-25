@@ -342,6 +342,8 @@ class RowReader {
 
 export function alignGrids(a: Grid, b: Grid, values: Values, formulas: Formulas): Alignment {
   const ta = tokensOf(a, formulas), tb = tokensOf(b, formulas);
+  // A sheet that was emptied lost its rows. Its columns have nothing left to be recognised by, and are still there.
+  if (!tb.some(Boolean)) return { columns: Int32Array.from({ length: a.width + 1 }, (_, c) => c), rows: new Int32Array(a.used + 1) };
   const pa = profileColumns(a, ta, values), pb = profileColumns(b, tb, values);
   const columns = alignColumns(pa, pb);
   return { columns, rows: alignRows(new RowReader(a, b, ta, tb, columns, values), views(pa, pb, columns, a.used)) };

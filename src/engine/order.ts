@@ -40,12 +40,30 @@ export interface OrderInput {
   weight?: (o: number) => number;
 }
 
+/**
+ * Marks the items that each side left in place. When two items change order, either of them may be called
+ * the one that moved. The two sides are read alike: the longest list of items that nobody moved is found
+ * first, and each side is then explained around it.
+ */
+function findStill(toA: Int32Array, toB: Int32Array, weights: Float64Array): [Uint8Array, Uint8Array] {
+  const a = longestIncreasing(toA, weights), b = longestIncreasing(toB, weights);
+  if (a.every((still, i) => still || !toA[i]) || b.every((still, i) => still || !toB[i])) return [a, b];
+  const within = (to: Int32Array, still: Uint8Array) => longestIncreasing(to.map((p, i) => (still[i] ? p : 0)), weights);
+  const weigh = (list: Uint8Array) => list.reduce((sum, still, i) => sum + (still ? weights[i] : 0), 0);
+  // An approximation: the longest for A then for B, or the reverse. The choice does not depend on their names.
+  const x = within(toB, a), y = within(toA, b), first = x.findIndex((still, i) => still !== y[i]);
+  const common = weigh(x) - weigh(y) || (first < 0 ? 0 : x[first] - y[first]);
+  const still = common >= 0 ? x : y, bonus = weights.reduce((sum, w) => sum + w, 1);
+  const heavier = weights.map((w, i) => (still[i] ? w + bonus : w));
+  return [longestIncreasing(toA, heavier), longestIncreasing(toB, heavier)];
+}
+
 /** Numbers the items: base items first, then what A added, then what only B added. */
 export function listItems(input: OrderInput): Items {
   const { toA, toB, sizeA, sizeB } = input;
   const n = toA.length - 1;
   const weights = new Float64Array(n + 1).map((_, i) => (i && input.weight ? input.weight(i) : 1));
-  const stillA = longestIncreasing(toA, weights), stillB = longestIncreasing(toB, weights);
+  const [stillA, stillB] = findStill(toA, toB, weights);
   const ofA = new Int32Array(sizeA + 1), ofB = new Int32Array(sizeB + 1), ofO = new Int32Array(n + 1);
   const o = [0], a = [0], b = [0], moved = [0];
   for (let i = 1; i <= n; i++) {
