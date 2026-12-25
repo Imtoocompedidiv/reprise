@@ -12,9 +12,8 @@ export interface SheetRoute {
   columns: AxisMap;
 }
 export interface TableRoute {
-  from: string;
-  to: string;
-  /** New names of the columns that were renamed, by lower-case old name. */
+  name: string;
+  /** New names of the columns that were renamed, by lower-case old name. They may change with the choices. */
   columns: Map<string, string>;
 }
 
@@ -28,7 +27,7 @@ export class Transport {
   constructor(formulas: Formulas, routes: SheetRoute[], tables: TableRoute[] = []) {
     this.#formulas = formulas;
     for (const route of routes) this.#routes.set(route.from.toLowerCase(), route);
-    for (const table of tables) if (table.from !== table.to || table.columns.size) this.#tables.set(table.from.toLowerCase(), table);
+    for (const table of tables) this.#tables.set(table.name.toLowerCase(), table);
   }
   route(name: string): SheetRoute | undefined {
     return this.#routes.get(name.toLowerCase());
@@ -44,10 +43,7 @@ export class Transport {
     if (kind === DEAD) return this.#kill(s, at);
     if (kind === TABLE) {
       const table = this.#tables.get(this.#formulas.words[s[at + 2]].toLowerCase());
-      if (table) {
-        s[at + 2] = this.#formulas.word(table.to);
-        s[at + 3] = this.#formulas.word(renameColumns(this.#formulas.words[s[at + 3]], table.columns));
-      }
+      if (table?.columns.size) s[at + 3] = this.#formulas.word(renameColumns(this.#formulas.words[s[at + 3]], table.columns));
       return;
     }
     const route = s[at + 2] ? this.#sheet(s[at + 2]) : own;
@@ -177,7 +173,6 @@ function writeSlot({ words }: Formulas, s: Int32Array, at: number, prefix: strin
 
 /** Follows renamed columns inside the brackets of a structured reference. */
 function renameColumns(spec: string, columns: Map<string, string>): string {
-  if (!columns.size) return spec;
   return spec.replace(/\[((?:[^[\]'#@]|'.)+)\]/g, (whole, name: string) => {
     const renamed = columns.get(name.replace(/'(.)/g, "$1").toLowerCase());
     return renamed === undefined ? whole : `[${renamed.replace(/[[\]#'@]/g, "'$&")}]`;

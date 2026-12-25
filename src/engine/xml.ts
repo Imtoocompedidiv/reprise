@@ -75,6 +75,10 @@ export function unescape(text: string): string {
 }
 export const escapeText = (text: string) =>
   text.replace(/[&<>\r]/g, (c) => (c === "&" ? "&amp;" : c === "<" ? "&lt;" : c === ">" ? "&gt;" : "&#13;"));
+/** Texts of cells write what XML cannot hold as _x000D_, and an underscore that would be read so as _x005F_. */
+export const decodeString = (text: string) => (text.includes("_x") ? text.replace(/_x([\da-fA-F]{4})_/g, (_, code: string) => String.fromCharCode(parseInt(code, 16))) : text);
+export const encodeString = (text: string) =>
+  text.replace(/_(?=x[\da-fA-F]{4}_)/g, "_x005F_").replace(/[^\t\n\x20-\ufffd]|\p{Surrogate}/gu, (c) => (c > "\uffff" ? c : `_x${c.charCodeAt(0).toString(16).toUpperCase().padStart(4, "0")}_`));
 export const escapeAttribute = (text: string) =>
   text.replace(/[&<>"\n\r\t]/g, (c) =>
     c === "&" ? "&amp;" : c === "<" ? "&lt;" : c === ">" ? "&gt;" : c === '"' ? "&quot;" : `&#${c.charCodeAt(0)};`);
@@ -183,6 +187,8 @@ export function prefixed(element: Element, local: string): string | undefined {
   for (const a of element.attributes) if (a.name.endsWith(`:${local}`) && !a.name.startsWith("xmlns:")) return a.value;
   return undefined;
 }
+/** Prefix of the namespace of an element, with its colon. */
+export const prefixOf = (element: Element) => element.name.slice(0, element.name.length - element.local.length);
 export const flag = (element: Element, name: string, fallback = false) => {
   const value = attribute(element, name);
   return value === undefined ? fallback : value === "1" || value === "true" || value === "on";

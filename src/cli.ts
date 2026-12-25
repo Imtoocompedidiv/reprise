@@ -14,8 +14,9 @@ Merges two workbooks that come from the same one. Prints the conflicts, if any.
   --take a|b          settle every conflict in favour of one side
   --git               act as a merge driver for git: write the result over A
 
-Exit code: 0 when nothing is left to settle, 1 when conflicts remain (the cells
-in conflict then hold what the base had), 2 when a file cannot be read.
+Exit code: 0 when nothing is left to settle, 1 when conflicts remain (a cell in
+conflict then holds what the base had, and a row that one side removed is still
+there), 2 when a file cannot be read.
 
 As a driver for git:
   git config merge.reprise.driver "node /path/to/reprise/src/cli.ts --git %O %A %B"
@@ -37,7 +38,7 @@ async function main(): Promise<number> {
   const [base, a, b] = positionals.map((path) => ({ name: basename(path), bytes: new Uint8Array(readFileSync(path)) }));
   const merge = await mergeWorkbooks(base, a, b);
   // Settling one conflict can raise another, such as a cell in a row that was going to disappear.
-  if (values.take) for (let left = merge.pending; left.length; left = merge.pending) for (const c of left) merge.choose(c.id, values.take as "a" | "b");
+  if (values.take) for (let left = merge.pending; left.length; left = merge.pending) merge.choose(left.map((c) => c.id), values.take as "a" | "b");
   const { pending } = merge;
   for (const c of pending) console.error(`conflict  ${describeConflict(merge, c)}`);
   const { bytes, notices } = await writeMerge(merge);

@@ -12,17 +12,14 @@ import { moveCell } from "./rewrite.ts";
 import type { StyleWriter } from "./styles.ts";
 import { BOOLEAN, ERROR, NUMBER } from "./values.ts";
 import type { Sheet, Workbook } from "./workbook.ts";
-import { attribute, concat, type Edits, type Element, encode, escapeAttribute, escapeText, parseElement, readTag } from "./xml.ts";
-
-/** Prefix that a part gives to the elements of the spreadsheet namespace, with its colon. */
-export const prefixOf = (root: Element) => root.name.slice(0, root.name.length - root.local.length);
+import { attribute, decode, type Edits, encode, encodeString, escapeAttribute, escapeText, parseElement, prefixOf, readTag } from "./xml.ts";
 
 /** The table of texts of the workbook being written. Texts it lacks are added at its end. */
 export class Strings {
   readonly #merge: Merge;
   readonly #book: Workbook;
   readonly #index = new Map<number, number>();
-  readonly #added: (string | Uint8Array)[] = [];
+  readonly #added: string[] = [];
   #uses = 0;
 
   constructor(merge: Merge, book: Workbook) {
@@ -33,39 +30,29 @@ export class Strings {
   }
   /** Markup of the value of a cell that holds a text, and its type. */
   cell(content: number, prefix: string): { type: string; markup: string } {
-    const text = this.#merge.context.values.data[content] as string;
     const { shared } = this.#book;
-    if (!shared) return { type: "inlineStr", markup: `<${prefix}is>${this.#plain(text, prefix)}</${prefix}is>` };
+    if (!shared) return { type: "inlineStr", markup: `<${prefix}is>${this.#inside(content, prefix)}</${prefix}is>` };
     let index = this.#index.get(content);
     if (index === undefined) {
       index = shared.content.length + this.#added.length;
       this.#index.set(content, index);
       const own = prefixOf(shared.root);
-      this.#added.push(this.#original(content, own) ?? `<${own}si>${this.#plain(text, own)}</${own}si>`);
+      this.#added.push(`<${own}si>${this.#inside(content, own)}</${own}si>`);
     }
     this.#uses++;
     return { type: "s", markup: `<${prefix}v>${index}</${prefix}v>` };
   }
-  #plain(text: string, prefix: string) {
-    // Characters that XML refuses are written the way Excel does.
-    const safe = text.replace(/_x[0-9A-F]{4}_/g, "_x005F$&").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, (c) => `_x${c.charCodeAt(0).toString(16).toUpperCase().padStart(4, "0")}_`);
-    return `<${prefix}t${/^\s|\s$|\n/.test(text) ? ' xml:space="preserve"' : ""}>${escapeText(safe)}</${prefix}t>`;
-  }
-  /** A text with formats of its own is copied from the table of the workbook where it was read. */
-  #original(content: number, prefix: string): Uint8Array | undefined {
-    if (!this.#merge.context.values.isRich(content)) return undefined;
-    for (const { shared } of this.#merge.books) {
-      const i = shared?.content.indexOf(content) ?? -1;
-      if (i >= 0 && prefixOf(shared!.root) === prefix) return shared!.bytes.subarray(shared!.from[i], shared!.to[i]);
-    }
-    return undefined;
+  #inside(content: number, prefix: string): string {
+    const { data, markup } = this.#merge.context.values, original = markup.get(content), text = data[content] as string;
+    if (!original) return `<${prefix}t${/^\s|\s$|\n/.test(text) ? ' xml:space="preserve"' : ""}>${escapeText(encodeString(text))}</${prefix}t>`;
+    const copy = decode(original.bytes, original.from, original.to);
+    return original.prefix === prefix ? copy : copy.replace(/<(\/?)([\w.-]+:)?(?=[\w.-]+[\s/>])/g, (whole, slash: string, own = "") => (own === original.prefix ? `<${slash}${prefix}` : whole));
   }
   write(edits: Edits) {
     const root = this.#book.shared!.root;
     if (!this.#added.length) return;
-    const all = concat(this.#added.map((item) => (typeof item === "string" ? encode(item) : item)));
-    if (root.to >= 0) edits.append(root, new TextDecoder().decode(all));
-    else edits.replace(root.close, root.close, all);
+    if (root.to >= 0) edits.append(root, this.#added.join(""));
+    else edits.replace(root.close, root.close, this.#added.join(""));
     const count = attribute(root, "count");
     if (count) edits.set(root, "count", String(Number(count) + this.#uses));
     if (attribute(root, "uniqueCount")) edits.set(root, "uniqueCount", String(this.#book.shared!.content.length + this.#added.length));
@@ -204,7 +191,7 @@ export function writeData(target: SheetTarget): { bytes: Uint8Array; formulasMov
       case NUMBER: return { type: "", markup: `<${p}v>${data}</${p}v>` };
       case BOOLEAN: return { type: "b", markup: `<${p}v>${data ? 1 : 0}</${p}v>` };
       case ERROR: return { type: "e", markup: `<${p}v>${escapeText(String(data))}</${p}v>` };
-      default: return { type: "str", markup: `<${p}v>${escapeText(String(data ?? ""))}</${p}v>` };
+      default: return { type: "str", markup: `<${p}v>${escapeText(encodeString(String(data ?? "")))}</${p}v>` };
     }
   };
 

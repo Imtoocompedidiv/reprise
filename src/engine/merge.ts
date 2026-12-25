@@ -19,6 +19,7 @@ import { longestIncreasing } from "./sequence.ts";
 import { FACETS } from "./styles.ts";
 import { type SheetRoute, stretchTogether, type TableRoute, Transport, writeSlots } from "./transport.ts";
 import { Context, type Sheet, type Workbook } from "./workbook.ts";
+import { TEXT } from "./values.ts";
 import { attribute, type Element, flag } from "./xml.ts";
 
 export const O = 0, A = 1, B = 2;
@@ -132,7 +133,15 @@ export class Merge {
   readonly conflicts: Conflict[] = [];
   readonly counts: [Counts, Counts];
   readonly choices = new Map<string, Choice>();
-  readonly tables: [TableRoute[], TableRoute[], TableRoute[]] = [[], [], []];
+  /** Names of the columns of each table, by number of the column. The key is the sheet and the name in lower case. */
+  readonly columnNames = new Map<string, Map<number, string>>();
+  /** What the columns that go by another name in the result are called there, for the tables of each version. */
+  readonly #tables: [TableRoute[], TableRoute[], TableRoute[]];
+  /** Titles that the result writes in another way than the cell says, by identifier of the cell. */
+  #titles = new Map<string, number>();
+  #renamed = "";
+  /** Cells that name the columns of a table. */
+  readonly #headers = new Set<string>();
   #sheetItems!: Items;
   /** From each version to the result. Rebuilt with the layout. */
   transports!: [Transport, Transport, Transport];
@@ -145,13 +154,14 @@ export class Merge {
     this.books = [base, a, b];
     const none = (): Counts => ({ cells: 0, rowsAdded: 0, rowsRemoved: 0, rowsMoved: 0, columnsAdded: 0, columnsRemoved: 0, columnsMoved: 0, formats: 0 });
     this.counts = [none(), none()];
+    this.#tables = this.books.map((w) => w.sheets.flatMap((s) => s.tables.map((t): TableRoute => ({ name: t.name, columns: new Map() })))) as [TableRoute[], TableRoute[], TableRoute[]];
     this.#pairSheets();
-    this.#pairTables();
     this.across = [this.#transport(A), this.#transport(B)];
     for (const s of this.sheets) this.#compare(s);
     this.#contest();
     this.#layout();
     for (const s of this.sheets) this.#confront(s);
+    this.#nameColumns();
     // The plan adds its own conflicts to the list.
     void this.plan;
   }
@@ -246,17 +256,19 @@ export class Merge {
 
   /**
    * Columns that both sides began to fill after the last one of the base, at the same distance from it.
-   * They are one column, unless a row holds something in both: two people then added a column each.
+   * They are one column, unless a row holds two different things: two people then added a column each.
    */
   #sharedColumns(a: Grid, b: Grid, rows: [Int32Array, Int32Array], [toA, toB]: [Int32Array, Int32Array]): Map<number, number> {
     const ends = [toA, toB].map((to) => to.reduce((n, p) => Math.max(n, p), 0)), shared = new Map<number, number>();
-    const holds = (grid: Grid, r: number, c: number) => {
+    const held = (grid: Grid, r: number, c: number) => {
       const k = r ? findCell(grid, r, c) : -1;
-      return k >= 0 && !!grid.content[k];
+      return k < 0 ? 0 : grid.content[k];
     };
+    // Formulas are numbered in their own sheet, and cannot be compared so simply.
+    const differ = (p: number, q: number) => !!p && !!q && (p !== q || p < 0);
     for (let k = 1; ends[0] + k <= a.width && ends[1] + k <= b.width; k++) {
       const [x, y] = [ends[0] + k, ends[1] + k];
-      if (!rows[0].some((r, i) => holds(a, r, x) && holds(b, rows[1][i], y))) shared.set(x, y);
+      if (!rows[0].some((r, i) => differ(held(a, r, x), held(b, rows[1][i], y)))) shared.set(x, y);
     }
     return shared;
   }
@@ -338,33 +350,22 @@ export class Merge {
     return key;
   }
 
-  #pairTables() {
-    const all = this.books.map((w) => w.sheets.flatMap((s) => s.tables));
-    for (const table of all[O]) {
-      const find = (v: number) => all[v].find((t) => t.name.toLowerCase() === table.name.toLowerCase());
-      const names = new Map<string, string>();
-      for (const v of [A, B]) {
-        const other = find(v);
-        if (!other) continue;
-        for (const column of table.columns) {
-          const now = other.columns.find((c) => c.id === column.id);
-          // Identifiers survive a renaming, unless another column took the old name.
-          if (now && now.name !== column.name && !other.columns.some((c) => c.name === column.name)) names.set(column.name.toLowerCase(), now.name);
-        }
-      }
-      for (const list of this.tables) list.push({ from: table.name, to: table.name, columns: names });
-    }
-  }
-
   /** The way from the base to A or B. */
   #transport(v: 1 | 2): Transport {
     const routes = this.sheets.filter((s) => s.sheets[O]).map((s): SheetRoute => ({
       from: s.sheets[O]!.name, to: s.removedBy === (v === A ? "a" : "b") || !s.sheets[v] ? undefined : s.sheets[v]!.name,
       rows: v === A ? s.rows.toA : s.rows.toB, columns: v === A ? s.columns.toA : s.columns.toB,
     }));
-    const tables = this.tables[O].map((t) => {
-      const there = this.books[v].sheets.flatMap((s) => s.tables).find((x) => x.name.toLowerCase() === t.from.toLowerCase());
-      return { ...t, columns: new Map([...t.columns].filter(([, to]) => there?.columns.some((c) => c.name === to))) };
+    const tables = this.books[O].sheets.flatMap((sheet) => sheet.tables).flatMap((table): TableRoute[] => {
+      const there = this.books[v].sheets.flatMap((sheet) => sheet.tables).find((t) => t.name.toLowerCase() === table.name.toLowerCase());
+      if (!there) return [];
+      const columns = new Map<string, string>();
+      for (const column of table.columns) {
+        const now = there.columns.find((c) => c.id === column.id);
+        // Identifiers survive a renaming, unless another column took the old name.
+        if (now && now.name !== column.name && !there.columns.some((c) => c.name === column.name)) columns.set(column.name.toLowerCase(), now.name);
+      }
+      return [{ name: table.name, columns }];
     });
     return new Transport(this.context.formulas, routes, tables);
   }
@@ -531,7 +532,7 @@ export class Merge {
     this.transports = [O, A, B].map((v) => new Transport(this.context.formulas, this.sheets.flatMap((s): SheetRoute[] => {
       const sheet = s.sheets[v];
       return sheet && this.books[v].sheets.includes(sheet) ? [{ from: sheet.name, to: s.present ? s.name : undefined, rows: s.rows.maps[v], columns: s.columns.maps[v] }] : [];
-    }), this.tables[v])) as [Transport, Transport, Transport];
+    }), this.#tables[v])) as [Transport, Transport, Transport];
   }
   #place(s: SheetMerge, axis: Axis, kind: "rows" | "columns", byId: Map<string, Conflict>) {
     const { items, contested } = axis;
@@ -856,6 +857,63 @@ export class Merge {
     if (list.length) this.gaps.set(s.number, list);
   }
 
+  /**
+   * Excel refuses a table unless each column is called what its header says, in text, and no other column
+   * is. A header typed as a number is thus kept as text, and columns that both sides added under the same
+   * title are numbered. Formulas that name a column then follow its title, whoever chose it.
+   */
+  #nameColumns() {
+    this.columnNames.clear();
+    this.#titles = new Map();
+    const { values } = this.context;
+    let renamed = "";
+    for (const s of this.sheets) {
+      if (!s.present) continue;
+      const all = [A, B, O].flatMap((v) => (s.sheets[v]?.tables ?? []).map((table) => ({ v, table, range: readRange(table.range) })));
+      for (const key of new Set(all.map(({ table }) => table.name.toLowerCase()))) {
+        const found = new Map<number, { v: number; row: number; name: string }>();
+        for (const { v, table, range } of all) {
+          if (table.name.toLowerCase() !== key || !range) continue;
+          const [rows, columns] = [s.rows.items, s.columns.items].map((items) => [items.ofO, items.ofA, items.ofB][v]);
+          const row = attribute(table.root, "headerRowCount") === "0" ? 0 : rows[range.r1];
+          table.columns.forEach(({ name }, i) => {
+            const column = columns[range.c1 + i];
+            if (column && s.columns.place[column] && !found.has(column)) found.set(column, { v, row, name });
+          });
+        }
+        const names = new Map<number, string>(), taken = new Set<string>();
+        for (const [column, { v, row, name }] of [...found].sort(([p], [q]) => s.columns.place[p] - s.columns.place[q])) {
+          const cell = row ? this.cell(s, row, column) : undefined, content = cell && this.contentOf(s, cell), id = `cell:${s.number}:${row}:${column}`;
+          if (cell) this.#headers.add(id);
+          // A header left as this version had it goes on with the name it had there.
+          const kept = !content || content.formula !== undefined || content.constant === (s.sheets[v]!.grid.content[cell.at[v]] ?? 0);
+          const title = kept ? name : this.textOf(content) || name;
+          let free = title;
+          for (let n = 2; taken.has(free.toLowerCase()); n++) free = `${title}${n}`;
+          taken.add(free.toLowerCase());
+          names.set(column, free);
+          if (content && (free !== title || !(kept || values.kinds[content.constant] === TEXT))) this.#titles.set(id, values.text(free));
+        }
+        this.columnNames.set(`${s.number}:${key}`, names);
+        for (const { v, table, range } of all) {
+          const route = this.#tables[v].find((t) => t.name.toLowerCase() === key);
+          if (!route || table.name.toLowerCase() !== key || !range) continue;
+          const { ofO, ofA, ofB } = s.columns.items;
+          route.columns.clear();
+          for (const [i, { name }] of table.columns.entries()) {
+            const now = names.get([ofO, ofA, ofB][v][range.c1 + i]);
+            if (now === undefined || now === name) continue;
+            route.columns.set(name.toLowerCase(), now);
+            renamed += JSON.stringify([key, name, now]);
+          }
+        }
+      }
+    }
+    // Names of the workbook may read a column too.
+    if (renamed !== this.#renamed) this.#plan = undefined;
+    this.#renamed = renamed;
+  }
+
   // Results ------------------------------------------------------------------------------------------
 
   /**
@@ -863,6 +921,8 @@ export class Merge {
    * whose text is used and its references in the coordinates of the result.
    */
   contentOf(s: SheetMerge, cell: MergedCell): Content {
+    const title = this.#titles.size ? this.#titles.get(`cell:${s.number}:${cell.row}:${cell.column}`) : undefined;
+    if (title !== undefined) return { constant: title, version: -1 };
     const choice = this.choiceFor(s, cell.row, cell.column);
     if (choice !== undefined) {
       if (typeof choice === "object") return this.typed(choice.text);
@@ -889,7 +949,7 @@ export class Merge {
    */
   #unchanged(s: SheetMerge, cell: MergedCell): Content {
     const [z, x, y] = [O, A, B].map((v) => (cell.at[v] < 0 ? undefined : this.#take(s, cell, v)));
-    const first = (x ?? y ?? z)!;
+    const first = x ?? y ?? z ?? { constant: 0, version: O };
     if (first.formula === undefined || !z) return first;
     const formula = s.sheets[O]!.grid.formulas[-s.sheets[O]!.grid.content[cell.at[O]] - 1].id;
     const own = (v: 1 | 2, content: Content | undefined) => {
@@ -936,17 +996,21 @@ export class Merge {
     return this.#typed.get(`${s.number}:${item}`) ?? [];
   }
   readonly #typed = new Map<string, number[]>();
-  /** Records a choice, or forgets it. Any cell can be chosen, in conflict or not. */
-  choose(id: string, choice: Choice | undefined) {
-    if (choice === undefined) this.choices.delete(id);
-    else this.choices.set(id, choice);
-    if (id.startsWith("cell:")) {
+  /** Records a choice, or forgets it, for one conflict or several. Any cell can be chosen, in conflict or not. */
+  choose(what: string | string[], choice: Choice | undefined) {
+    const ids = [what].flat();
+    for (const id of ids) {
+      if (choice === undefined) this.choices.delete(id);
+      else this.choices.set(id, choice);
+      if (!id.startsWith("cell:")) continue;
       const [, sheet, row, column] = id.split(":"), key = `${sheet}:${row}`;
       const others = (this.#typed.get(key) ?? []).filter((c) => c !== Number(column));
       this.#typed.set(key, choice === undefined ? others : [...others, Number(column)]);
     }
-    if (id.startsWith("feature:")) this.#plan = undefined;
-    else if (!id.startsWith("cell:") && !id.startsWith("format:")) this.#layout();
+    const lines = ids.some((id) => !/^(cell|format|feature):/.test(id));
+    if (lines) this.#layout();
+    else if (ids.some((id) => id.startsWith("feature:"))) this.#plan = undefined;
+    if (lines || ids.some((id) => this.#headers.has(id))) this.#nameColumns();
   }
   /** Conflicts that nobody settled. Those of a row, a column or a sheet that was let go do not count. */
   get pending(): Conflict[] {

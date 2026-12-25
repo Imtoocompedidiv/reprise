@@ -10,7 +10,7 @@ import type { Result, ResultSheet } from "./result.ts";
 import { moveCell, rewrite, type Route } from "./rewrite.ts";
 import type { StyleWriter } from "./styles.ts";
 import { transplant } from "./transplant.ts";
-import { attribute, canonical, child, childrenOf, decode, descendants, Edits, type Element, encode, escapeText, parse, prefixed, textOf } from "./xml.ts";
+import { attribute, canonical, child, childrenOf, decode, descendants, Edits, type Element, encode, encodeString, escapeText, parse, prefixed, decodeString, textOf } from "./xml.ts";
 
 export interface PartsTarget {
   merge: Merge;
@@ -361,7 +361,7 @@ export function writeTables(target: PartsTarget): { relations: string[]; changed
     }
   return { relations, changed };
 }
-function editTable({ merge, result, sheet }: PartsTarget, table: PlannedTable, edits: Edits) {
+function editTable({ merge, sheet }: PartsTarget, table: PlannedTable, edits: Edits) {
   const { source, range, columns } = table, { root, bytes } = source, s = sheet.merge;
   const route = routeOf(merge, s, table.version)!;
   edits.set(root, "ref", writeArea(range));
@@ -370,23 +370,12 @@ function editTable({ merge, result, sheet }: PartsTarget, table: PlannedTable, e
     if ((filtered || e.local === "sortState") && !rewrite(edits, e, route, filtered)) edits.remove(e);
   }
   const list = child(root, "tableColumns")!;
-  // A column is called what its header says.
-  const names = columns.map(({ element }, i) => {
-    const k = table.header ? result.find(sheet, range.r1, range.c1 + i) : -1, id = k < 0 ? 0 : sheet.content[k];
-    const text = id > 0 ? String(merge.context.values.data[id]) : "";
-    return text || (attribute(element, "name") ?? `Column${i + 1}`);
-  });
-  const seen = new Set<string>();
-  const unique = names.map((name) => {
-    let free = name;
-    for (let n = 2; seen.has(free.toLowerCase()); n++) free = `${name}${n}`;
-    seen.add(free.toLowerCase());
-    return free;
-  });
+  const names = merge.columnNames.get(`${s.number}:${table.name.toLowerCase()}`)!;
   const inPlace = columns.every((c, i) => c.version === table.version && c.element === source.columns[i]?.element) && columns.length === source.columns.length;
-  const describe = (e: Element, version: number, into: Edits, i: number) => {
+  const describe = ({ element: e, item, version }: PlannedTable["columns"][number], into: Edits) => {
     const from = version === table.version ? bytes : s.sheets[version]!.tables.find((t) => t.columns.some((c) => c.element === e))!.bytes;
-    if (attribute(e, "name") !== undefined && attribute(e, "name")!.replace(/_x000a_|\n/gi, " ") !== unique[i].replace(/\n/g, " ")) into.set(e, "name", unique[i].replace(/\n/g, "_x000a_"));
+    const name = names.get(item)!;
+    if (decodeString(attribute(e, "name") ?? "") !== name) into.set(e, "name", encodeString(name).replace(/\n/g, "_x000a_"));
     const way = routeOf(merge, s, version)!;
     for (const f of e.children) {
       if (!/Formula$/.test(f.local)) continue;
@@ -394,13 +383,14 @@ function editTable({ merge, result, sheet }: PartsTarget, table: PlannedTable, e
       if (moved !== text) into.setText(f, moved);
     }
   };
-  if (inPlace) columns.forEach((c, i) => describe(c.element, c.version, edits, i));
+  if (inPlace) for (const c of columns) describe(c, edits);
   else {
     const ids = new Set(source.columns.map((c) => Number(c.id)));
-    const markup = columns.map(({ element, version }, i) => {
+    const markup = columns.map((c) => {
+      const { element, version } = c;
       const from = version === table.version ? source : s.sheets[version]!.tables.find((t) => t.columns.some((c) => c.element === element))!;
       const one = new Edits(from.bytes);
-      describe(element, version, one, i);
+      describe(c, one);
       if (version !== table.version) {
         let id = Number(attribute(element, "id"));
         while (ids.has(id)) id++;

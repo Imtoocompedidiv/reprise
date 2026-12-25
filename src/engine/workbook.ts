@@ -5,7 +5,7 @@ import { type Grid, readGrid, readText } from "./grid.ts";
 import { Package, type Relation } from "./package.ts";
 import { Formats, Stylesheet } from "./styles.ts";
 import { Ints, Values } from "./values.ts";
-import { attribute, child, childrenOf, type Element, flag, indexOf, parse, parseElement, prefixed, readTag, startsWith, textOf } from "./xml.ts";
+import { attribute, child, childrenOf, type Element, flag, indexOf, parse, parseElement, prefixed, decodeString, readTag, startsWith, textOf } from "./xml.ts";
 
 /** What the workbooks of one merge share, so that equal things have equal numbers. */
 export class Context {
@@ -176,7 +176,7 @@ export async function readWorkbook(original: Uint8Array, name: string, context: 
       return {
         path: r.target, relation: r.id, root: table, bytes: tableBytes, name: attribute(table, "displayName") ?? attribute(table, "name") ?? "",
         range: attribute(table, "ref") ?? "",
-        columns: childrenOf(child(table, "tableColumns"), "tableColumn").map((c) => ({ name: attribute(c, "name") ?? "", id: attribute(c, "id") ?? "", element: c })),
+        columns: childrenOf(child(table, "tableColumns"), "tableColumn").map((c) => ({ name: decodeString(attribute(c, "name") ?? ""), id: attribute(c, "id") ?? "", element: c })),
       };
     });
     return {

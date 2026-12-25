@@ -7,9 +7,9 @@ import { linkTarget, type Piece, routeOf } from "./plan.ts";
 import { type Range, writeArea } from "./refs.ts";
 import { rewrite } from "./rewrite.ts";
 import { relationAttribute, transplant } from "./transplant.ts";
-import { prefixOf, type Strings, writeColumns, writeData } from "./write-cells.ts";
+import { type Strings, writeColumns, writeData } from "./write-cells.ts";
 import { type PartsTarget, writeDrawing, writeNotes, writeTables } from "./write-parts.ts";
-import { attribute, childrenOf, concat, Edits, type Element, encode, escapeAttribute, prefixed } from "./xml.ts";
+import { attribute, childrenOf, concat, Edits, type Element, encode, escapeAttribute, prefixed, prefixOf } from "./xml.ts";
 
 /** Order that the schema gives to the elements of a sheet. */
 const ORDER = [

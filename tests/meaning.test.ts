@@ -4,34 +4,15 @@ import { test } from "node:test";
 import { mergeWorkbooks, writeMerge } from "../src/engine/index.ts";
 import { describeConflict } from "../src/engine/inspect.ts";
 import { address } from "../src/engine/refs.ts";
-import { pack, writeZip } from "../src/engine/zip.ts";
+import { pack, readZip, unpack, writeZip } from "../src/engine/zip.ts";
+import { type Table, workbook } from "./support/book.ts";
 import { readPlain } from "./support/read.ts";
 
-type Table = (string | number | undefined)[][];
-const MAIN = "http://schemas.openxmlformats.org/spreadsheetml/2006/main", PACKAGE = "http://schemas.openxmlformats.org/package/2006", OFFICE = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 const _ = undefined;
-
-/** The smallest workbook that holds a table. Texts that start with "=" are formulas. */
-async function workbook(table: Table): Promise<Uint8Array> {
-  const cell = (v: string | number | undefined, r: number, c: number) => {
-    const at = address(r + 1, c + 1);
-    if (v === undefined) return "";
-    if (typeof v === "number") return `<c r="${at}"><v>${v}</v></c>`;
-    return v.startsWith("=") ? `<c r="${at}"><f>${v.slice(1)}</f></c>` : `<c r="${at}" t="inlineStr"><is><t>${v}</t></is></c>`;
-  };
-  const parts = {
-    "[Content_Types].xml": `<Types xmlns="${PACKAGE}/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/book.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/></Types>`,
-    "_rels/.rels": `<Relationships xmlns="${PACKAGE}/relationships"><Relationship Id="r1" Type="${OFFICE}/officeDocument" Target="book.xml"/></Relationships>`,
-    "book.xml": `<workbook xmlns="${MAIN}" xmlns:r="${OFFICE}"><sheets><sheet name="Sheet" sheetId="1" r:id="r1"/></sheets></workbook>`,
-    "_rels/book.xml.rels": `<Relationships xmlns="${PACKAGE}/relationships"><Relationship Id="r1" Type="${OFFICE}/worksheet" Target="sheet.xml"/></Relationships>`,
-    "sheet.xml": `<worksheet xmlns="${MAIN}"><sheetData>${table.map((row, r) => `<row r="${r + 1}">${row.map((v, c) => cell(v, r, c)).join("")}</row>`).join("")}</sheetData></worksheet>`,
-  };
-  return writeZip(await Promise.all(Object.entries(parts).map(([name, text]) => pack(name, new TextEncoder().encode(text)))));
-}
 
 /** Merges both ways round, and checks the result and the conflicts of each. */
 async function check(base: Table, a: Table, b: Table, wanted: Table, conflicts: string[] = []) {
-  const [o, x, y] = await Promise.all([base, a, b].map(workbook));
+  const [o, x, y] = await Promise.all([base, a, b].map((rows) => workbook(rows)));
   for (const swapped of [false, true]) {
     const merge = await mergeWorkbooks({ name: "base", bytes: o }, { name: "a", bytes: swapped ? y : x }, { name: "b", bytes: swapped ? x : y });
     const said = merge.pending.map((c) => describeConflict(merge, c));
@@ -80,3 +61,29 @@ test("two people who each add a column get two columns", () =>
 
 test("two people who write in the same free column, in other rows, share it", () =>
   check(list, edit(list, (t) => (t[1][3] = "check")), edit(list, (t) => (t[4][3] = "late")), edit(list, (t) => { t[1][3] = "check"; t[4][3] = "late"; })));
+
+test("what a text cannot say in XML arrives as it was", () =>
+  // The file writes a carriage return as _x000D_, and _x000D_ itself as _x005F_x000D_.
+  check(list, edit(list, (t) => (t[1][0] = "Rope_x000D_\n10 m")), edit(list, (t) => (t[2][0] = "Glue _x005F_x000D_")), edit(list, (t) => { t[1][0] = "Rope\r\n10 m"; t[2][0] = "Glue _x000D_"; })));
+
+test("columns that both sides added under the same title are one column, unless a row says two things", async () => {
+  const note = (notes: (string | undefined)[]) => list.map((row, r) => [row[0], row[1], row[2], notes[r]]);
+  await check(list, note(["Notes", "thin"]), note(["Notes", _, _, "white"]), note(["Notes", "thin", _, "white"]));
+  await check(list, note(["Notes", "thin"]), note(["Notes", "thick"]), list.map((row, r) => [row[0], row[1], row[2], ...(["Notes", "thick"].slice(r, r + 1)), ...(["Notes", "thin"].slice(r, r + 1))]));
+});
+
+test("a text with words in bold keeps them, whatever the prefix that each file gives to its elements", async () => {
+  const [base, a] = [list, edit(list, (t) => (t[3][1] = 8))], bold = '<r><rPr><b/></rPr><t>strong</t></r><r><t xml:space="preserve"> rope</t></r>';
+  const inline = await workbook(edit(list, (t) => (t[1][0] = "Bold")));
+  const entries = readZip(inline), plain = new TextDecoder().decode(await unpack(entries.get("sheet.xml")!)).replace("<t>Bold</t>", bold);
+  for (const prefix of ["", "x:"]) {
+    const own = prefix ? plain.replace(/<(\/?)(?=\w)/g, `<$1${prefix}`).replace("xmlns=", "xmlns:x=") : plain;
+    entries.set("sheet.xml", await pack("sheet.xml", new TextEncoder().encode(own)));
+    const [o, x, y] = [await workbook(base), await workbook(a), writeZip(entries.values())];
+    for (const [first, second] of [[x, y], [y, x]]) {
+      const { bytes } = await writeMerge(await mergeWorkbooks({ name: "base", bytes: o }, { name: "a", bytes: first }, { name: "b", bytes: second }));
+      const text = new TextDecoder().decode(await unpack(readZip(bytes).get("sheet.xml")!));
+      assert.match(text.replaceAll(first === y ? prefix : "", ""), /<is><r><rPr><b\/><\/rPr><t>strong<\/t><\/r><r><t xml:space="preserve"> rope<\/t><\/r><\/is>/);
+    }
+  }
+});

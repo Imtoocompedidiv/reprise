@@ -26,8 +26,7 @@ jobs:
       - uses: actions/setup-node@v7
         with: { node-version: 24, cache: npm }
       - run: npm ci
-      - run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends libreoffice-calc-nogui python3-openpyxl python3-pil
-      - run: soffice --version
+      - uses: ./.github/actions/libreoffice
       - run: /usr/bin/python3 tests/features.py features
       - run: /usr/bin/python3 tests/libreoffice.py features 0
       - run: /usr/bin/python3 tests/libreoffice.py random 300
@@ -38,10 +37,9 @@ jobs:
       - uses: actions/setup-node@v7
         with: { node-version: 24, cache: npm }
       - run: npm ci
-      - run: python3 tests/corpus.py fetch corpus
-      - run: python3 -I tests/corpus.py check corpus patched
-      - run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends libreoffice-calc-nogui python3-uno python3-openpyxl
-        if: always()
+      - uses: ./.github/actions/libreoffice
+      - run: /usr/bin/python3 tests/corpus.py fetch corpus
+      - run: /usr/bin/python3 -W ignore tests/corpus.py check corpus patched
       - run: /usr/bin/python3 tests/edits.py corpus edited 200
         if: always()
       - uses: actions/upload-artifact@v7

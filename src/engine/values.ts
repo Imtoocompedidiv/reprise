@@ -1,9 +1,18 @@
 /** Contents of cells, numbered. Two cells of any of the workbooks hold the same thing when they have the same number. */
 export const EMPTY = 0, NUMBER = 1, TEXT = 2, BOOLEAN = 3, ERROR = 4;
 
+/** Where a text with formats of its own was read: what is inside its element, and the prefix used there. */
+export interface Markup {
+  bytes: Uint8Array;
+  from: number;
+  to: number;
+  prefix: string;
+}
+
 export class Values {
   readonly kinds: number[] = [EMPTY];
   readonly data: (number | string | boolean | undefined)[] = [undefined];
+  readonly markup = new Map<number, Markup>();
   readonly #numbers = new Map<number, number>();
   readonly #texts = new Map<string, number>();
   readonly #rich = new Map<string, number>();
@@ -23,15 +32,15 @@ export class Values {
     if (id === undefined) this.#texts.set(value, (id = this.#add(TEXT, value)));
     return id;
   }
-  /** Text whose runs have formats of their own. It differs from the same text written plainly. */
-  rich(value: string, runs: string): number {
+  /** Text whose runs have formats of their own. It differs from the same text written plainly, and is copied as it was read. */
+  rich(value: string, runs: string, markup: Markup): number {
     const key = `${runs}\n${value}`;
     let id = this.#rich.get(key);
-    if (id === undefined) this.#rich.set(key, (id = this.#add(TEXT, value)));
+    if (id === undefined) {
+      this.#rich.set(key, (id = this.#add(TEXT, value)));
+      this.markup.set(id, markup);
+    }
     return id;
-  }
-  isRich(id: number): boolean {
-    return this.kinds[id] === TEXT && this.#texts.get(this.data[id] as string) !== id;
   }
   boolean(value: boolean): number {
     const key = value ? "TRUE" : "FALSE";

@@ -36,16 +36,13 @@ const WORKBOOK = [
 const same = (x: Uint8Array, y: Uint8Array) => x.length === y.length && x.every((byte, i) => byte === y[i]);
 
 export function calculate(merge: Merge, result = new Result(merge)): Calculation {
-  const { plan, context } = merge;
+  const { plan } = merge;
   const sheetOf = (s: SheetMerge) => result.sheets.find((r) => r.merge === s)!;
   const names = plan.names.map((n) => ({ name: n.name, sheet: n.sheet && sheetOf(n.sheet), text: n.text }));
   const tables = [...plan.sheets].flatMap(([s, p]) => p.tables.map((t): TableShape => {
     const sheet = sheetOf(s);
-    const columns = t.columns.map(({ element }, i) => {
-      const k = t.header ? result.find(sheet, t.range.r1, t.range.c1 + i) : -1;
-      return k >= 0 && sheet.content[k] > 0 ? String(context.values.data[sheet.content[k]]) : (attribute(element, "name") ?? "");
-    });
-    return { name: t.name, sheet, range: t.range, columns, header: t.header, totals: t.totals };
+    const names = merge.columnNames.get(`${s.number}:${t.name.toLowerCase()}`)!;
+    return { name: t.name, sheet, range: t.range, columns: t.columns.map(({ item }) => names.get(item)!), header: t.header, totals: t.totals };
   }));
   return new Calculation(result, names, tables);
 }

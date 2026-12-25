@@ -31,7 +31,7 @@ test(`${count} random merges from seed ${first}`, async () => {
       assert.deepEqual(await readPlain((await writeMerge(other)).bytes), plainOf(c.merged));
       // Choosing B everywhere gives the values of B.
       if (c.conflicts.length) {
-        for (const p of merge.pending) merge.choose(p.id, "b");
+        merge.choose(merge.pending.map((p) => p.id), "b");
         assert.equal(merge.pending.length, 0);
         const chosen = copy(c.merged);
         for (const { sheet, row, column } of c.conflicts) {

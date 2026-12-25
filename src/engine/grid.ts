@@ -4,7 +4,7 @@ import { ABS_C1, ABS_C2, ABS_R1, ABS_R2, AREA, CELL, COLUMNS, type Formulas, lex
 import { address, MAX_COLUMN, MAX_ROW, readRange } from "./refs.ts";
 import { fontKey } from "./styles.ts";
 import { Ints, type Values } from "./values.ts";
-import { decode, type Element, parseElement, readTag, textOf, unescape } from "./xml.ts";
+import { decode, type Element, decodeString, parseElement, prefixOf, readTag, textOf, unescape } from "./xml.ts";
 
 export const PLAIN = 0, ARRAY = 1, SHARED = 2, SHARED_MASTER = 3, DATA_TABLE = 4, SPILLED = 5;
 /** Array formulas and data tables fill a block of cells that only moves as a whole. */
@@ -234,7 +234,7 @@ export function readGrid(bytes: Uint8Array, open: number, close: number, shared:
       }
       case 98: return values.boolean(bytes[a] === 49 || bytes[a] === 116); // b
       case 101: return values.error(unescape(decode(bytes, a, b))); // e
-      case 2: return values.text(textOf(bytes, element));
+      case 2: return values.text(decodeString(textOf(bytes, element)));
       case 100: return values.text(decode(bytes, a, b)); // d, an ISO date
     }
     const n = readNumber(bytes, a, b);
@@ -294,14 +294,14 @@ function spill(grid: Grid) {
 export function readText(bytes: Uint8Array, item: Element, values: Values): number {
   let text = "", runs = "", last = "";
   for (const part of item.children) {
-    if (part.local === "t") text += textOf(bytes, part);
+    if (part.local === "t") text += decodeString(textOf(bytes, part));
     else if (part.local === "r") {
       const font = part.children.find((c) => c.local === "rPr"), key = font ? fontKey(font) : "";
       if (key !== last) runs += `${text.length}:${(last = key)}\n`;
-      for (const t of part.children) if (t.local === "t") text += textOf(bytes, t);
+      for (const t of part.children) if (t.local === "t") text += decodeString(textOf(bytes, t));
     }
   }
-  return runs ? values.rich(text, runs) : values.text(text);
+  return runs ? values.rich(text, runs, { bytes, from: item.open, to: item.close, prefix: prefixOf(item) }) : values.text(text);
 }
 
 /** Index of the cell in a grid, or -1. */

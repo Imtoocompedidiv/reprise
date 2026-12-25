@@ -6,6 +6,10 @@
 Each workbook gets two edits, made here on the text of the part and not by the engine: A changes one cell and
 B another one. The merge must hold both, keep every other cell, formula and setting, and leave the parts that
 do not depend on these cells as they were, to the byte.
+
+Then the fullest sheet of each workbook loses all its cells but the first text or number of each row, for the
+base and for A. B is the workbook as it is: all it holds has to be written into the file of A, which has none
+of its texts, and openpyxl must read the same cells and the same formats in both.
 """
 import collections
 import hashlib
@@ -17,6 +21,12 @@ import subprocess
 import sys
 import xml.etree.ElementTree as ET
 import zipfile
+
+from openpyxl import load_workbook
+from openpyxl.cell import Cell
+from openpyxl.cell.rich_text import CellRichText, TextBlock
+from openpyxl.styles import Side
+from openpyxl.styles.cell_style import StyleArray
 
 # Pinned: a commit names its contents.
 SOURCES = {
@@ -56,9 +66,9 @@ def read(data):
         return {i.filename: z.read(i) for i in z.infolist() if not i.is_dir()}
 
 
-def write(parts):
+def write(parts, method=zipfile.ZIP_DEFLATED):
     out = io.BytesIO()
-    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+    with zipfile.ZipFile(out, "w", method) as z:
         for name, data in parts.items():
             z.writestr(name, data)
     return out.getvalue()
@@ -98,6 +108,8 @@ def address(cell):
 def variants(data):
     """A, B, the expected parts and the sheet concerned. None when no sheet has two constants."""
     parts = read(data)
+    # The titles of a table are texts, for Excel. A number is not a change that somebody could make there.
+    titles = {position(a)[0] for n in parts if re.match(r"xl/tables/", n) for a in re.findall(r'<(?:\w+:)?table\b[^>]*\bref="(\w+)', parts[n].decode("utf-8", "replace"))}
     for name in sorted(parts):
         if not re.fullmatch(r"xl/worksheets/[^/]+\.xml", name, re.I) or not parts[name][:200].isascii():
             continue
@@ -105,7 +117,7 @@ def variants(data):
             text = parts[name].decode("utf-8")
         except UnicodeDecodeError:
             continue
-        found = [m for m in constants(text) if address(m)]
+        found = [m for m in constants(text) if address(m) and position(address(m).group(1))[0] not in titles]
         if len(found) < 2:
             continue
         first, last = found[len(found) // 3], found[-1]
@@ -114,6 +126,60 @@ def variants(data):
         both = {**parts, name: change(change(text, last, 123456), first, 987654).encode()}
         return a, b, both, name, (address(first).group(1), address(last).group(1))
     return None
+
+
+def thinned(parts):
+    """The workbook before anybody filled its fullest sheet: rows only keep their first constant."""
+    texts = {n: d.decode("utf-8", "replace") for n, d in parts.items() if re.fullmatch(r"xl/worksheets/[^/]+\.xml", n, re.I)}
+    name = max(texts, key=lambda n: len(CELL.findall(texts[n])))
+
+    def first(row):
+        cells = [c for c in CELL.finditer(row.group(2)) if re.search(r"<(?:\w+:)?(v|is)\b", c.group(3) or "") and not re.search(r"<(?:\w+:)?f\b", c.group(3))]
+        return row.group(1) + "".join(c.group(0) for c in cells[:1]) + row.group(3)
+
+    texts[name] = re.sub(r"(<((?:\w+:)?)row\b[^>]*(?<!/)>)(.*?)(</\2row>)", lambda m: first(re.match(r"(<[^>]*>)(.*)(</[^>]*>)$", m.group(0), re.S)), texts[name], flags=re.S)
+    before = {**parts, name: texts[name].encode()}
+    # Texts are numbered: those that nobody uses any more leave an empty place.
+    used = {int(i) for t in texts.values() for c in CELL.finditer(t) if ' t="s"' in c.group(2) for i in re.findall(r"<(?:\w+:)?v>(\d+)<", c.group(3) or "")}
+    for shared in [n for n in parts if n.lower() == "xl/sharedstrings.xml"]:
+        number = iter(range(10**9))
+        blank = lambda m: m.group(0) if next(number) in used else f"<{m.group(1)}si><{m.group(1)}t/></{m.group(1)}si>"
+        before[shared] = re.sub(r"<((?:\w+:)?)si\b[^>]*?(?:/>|>.*?</\1si>)", blank, parts[shared].decode("utf-8", "replace"), flags=re.S).encode()
+    return before
+
+
+def look(style):
+    """What a format shows. Left out: what is empty or false, a border without a line, the hints that only serve to replace a font."""
+    if not hasattr(style, "__attrs__"):
+        return style
+    if isinstance(style, Side) and not style.style:
+        return {}
+    return {k: look(v) for k in (*style.__attrs__, *style.__elements__) if (v := getattr(style, k, None)) and look(v) and k not in ("family", "charset", "scheme")}
+
+
+def all_cells(book):
+    """All cells of a workbook that hold something or have a format, as openpyxl reads them."""
+    out, looks = {}, {}
+
+    def look_of(cell):
+        style = tuple(cell._style or [0] * 9)
+        if style not in looks:
+            cell._style = StyleArray(style)
+            looks[style] = [cell.number_format, *map(look, (cell.font, cell.fill, cell.border, cell.alignment, cell.protection))]
+        return looks[style]
+
+    for ws in book:
+        plain = look_of(Cell(ws, 1, 1))
+        for (row, column), c in getattr(ws, "_cells", {}).items():
+            v = getattr(c.value, "text", c.value)
+            if isinstance(v, CellRichText):
+                v = [(str(x), look(x.font) if isinstance(x, TextBlock) else {}) for x in v]
+                v = "".join(text for text, _ in v) if not any(font for _, font in v) else v
+            if isinstance(v, str):
+                v = re.sub(r"_x000d_", "\r", v, flags=re.I) if v[:1] != "=" else re.sub(r"\s+", "", v)
+            if v is not None or look_of(c) != plain:
+                out[ws.title, row, column] = (v, look_of(c))
+    return out
 
 
 def formats(parts):
@@ -168,7 +234,7 @@ def view(parts, name):
 
 def check(corpus, work, only=""):
     work.mkdir(parents=True, exist_ok=True)
-    count, makers, expected, problems = collections.Counter(), collections.Counter(), {}, []
+    count, makers, expected, filled, problems = collections.Counter(), collections.Counter(), {}, {}, []
     for source, (_, _, path, _) in SOURCES.items():
         for file in sorted((corpus / source / path).glob("*.xls[xm]")):
             if only not in file.name:
@@ -189,8 +255,14 @@ def check(corpus, work, only=""):
             a, b, both, sheet, cells = found
             name = hashlib.sha256(f"{source}/{file.name}".encode()).hexdigest()[:12]
             expected[name] = (f"{source}/{file.name}", a, both, sheet, cells)
-            for side, parts in (("base", read(data)), ("a", a), ("b", b)):
+            whole = read(data)
+            for side, parts in (("base", whole), ("a", a), ("b", b)):
                 (work / f"{name}-{side}.xlsx").write_bytes(write(parts))
+            # A only differs from the base by its compression: otherwise the answer would be B, without any merge.
+            thin = write(thinned(whole)), write(thinned(whole), zipfile.ZIP_STORED), write(whole)
+            filled[f"{name}-filled"] = f"{source}/{file.name}"
+            for side, content in zip(("base", "a", "b"), thin):
+                (work / f"{name}-filled-{side}.xlsx").write_bytes(content)
     subprocess.run(["node", str(pathlib.Path(__file__).parent / "support" / "merge-folder.ts"), str(work)], check=True)
     report = json.loads((work / "merges.json").read_text(encoding="utf-8"))
     for name, (label, a, both, sheet, cells) in expected.items():
@@ -231,6 +303,21 @@ def check(corpus, work, only=""):
             else:
                 problems.append(f"{label}: {part} {'disappeared' if part not in merged else 'appeared' if part not in a else 'changed'}")
         count["merged as expected"] += 1
+    for name, label in filled.items():
+        result = report[name]
+        if "error" in result:
+            problems += [f"{label}, filled: {result['error'][:400]}"] * (label not in REFUSED)
+            continue
+        try:
+            book = load_workbook(work / f"{name}-b.xlsx", rich_text=True)
+        except Exception:  # Many of these files are odd in some way.
+            count["filled, not read by openpyxl"] += 1
+            continue
+        wanted, got = all_cells(book), all_cells(load_workbook(work / f"{name}-merged.xlsx", rich_text=True))
+        wrong = [f"{key}: {str(got.get(key))[:200]} instead of {str(wanted.get(key))[:200]}" for key in wanted.keys() | got.keys() if got.get(key) != wanted.get(key)]
+        count["filled as expected"] += not (wrong or result["conflicts"])
+        if wrong or result["conflicts"]:
+            problems.append(f"{label}, filled: {result['conflicts'][:3]} {len(wrong)} differences, {sorted(wrong)[:2]}")
     print(dict(count))
     print("written by:", dict(makers.most_common()))
     print(f"{len(problems)} problems")
