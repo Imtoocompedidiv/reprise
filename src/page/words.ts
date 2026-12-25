@@ -6,6 +6,10 @@ import type { Locale } from "./protocol.ts";
 const number = (locale: Locale) => (n: number) => new Intl.NumberFormat(locale === "fr" ? "fr-FR" : "en-GB").format(n);
 type Kind = "rows" | "columns";
 
+const SIGNS: Record<string, string> = { equal: "=", notEqual: "≠", lessThan: "<", lessThanOrEqual: "≤", greaterThan: ">", greaterThanOrEqual: "≥" };
+/** Says a validation in words, from the names that the file gives to its kind and to its comparison. */
+const rules = (names: Record<string, string>) => (text: string) => text.split(" ").map((word, i) => (i < 2 ? (names[word] ?? SIGNS[word] ?? word) : word)).join(" ");
+
 const n = number("en");
 const some = (count: number, one: string, many = `${one}s`) => `${n(count)} ${count === 1 ? one : many}`;
 const en = {
@@ -78,11 +82,13 @@ const en = {
   keepLine: (kind: Kind | "sheet"): string => (kind === "sheet" ? "Keep the sheet" : kind === "rows" ? "Keep the row" : "Keep the column"),
   dropLine: (kind: Kind | "sheet"): string => (kind === "sheet" ? "Remove the sheet" : kind === "rows" ? "Remove the row" : "Remove the column"),
   orderQuestion: (kind: Kind, count: number) => `A and B moved ${count > 1 ? `these ${n(count)} ${kind}` : kind === "rows" ? "this row" : "this column"} to different places`,
-  orderOf: { base: "Order of the base", a: "Order of A", b: "Order of B" },
+  orderOf: { o: "Order of the base", a: "Order of A", b: "Order of B" },
   formatQuestion: (count: number) => (count > 1 ? `A and B formatted these ${n(count)} cells differently` : "A and B formatted this cell differently"),
-  asBefore: "As before",
   nameQuestion: "A and B renamed this sheet differently",
   feature: { merge: "A and B merged overlapping cells", validation: "A and B set different validations here", link: "A and B set different links here", note: "A and B wrote different notes here", name: "A and B defined this name differently" } as Record<string, string>,
+  rule: rules({
+    list: "list", whole: "whole number", decimal: "number", date: "date", time: "time", textLength: "length of the text", custom: "formula", between: "between", notBetween: "outside",
+  }),
   nothing: "nothing",
   notThere: "not there",
   note: "Note",
@@ -232,11 +238,13 @@ const fr: typeof en = {
   keepLine: (kind) => (kind === "sheet" ? "Garder la feuille" : kind === "rows" ? "Garder la ligne" : "Garder la colonne"),
   dropLine: (kind) => (kind === "sheet" ? "Supprimer la feuille" : kind === "rows" ? "Supprimer la ligne" : "Supprimer la colonne"),
   orderQuestion: (kind, count) => `A et B ont déplacé ${count > 1 ? `ces ${f(count)} ${kind === "rows" ? "lignes" : "colonnes"}` : kind === "rows" ? "cette ligne" : "cette colonne"} à des endroits différents`,
-  orderOf: { base: "Ordre de la base", a: "Ordre de A", b: "Ordre de B" },
+  orderOf: { o: "Ordre de la base", a: "Ordre de A", b: "Ordre de B" },
   formatQuestion: (count) => (count > 1 ? `A et B ont donné à ces ${f(count)} cellules des formats différents` : "A et B ont donné à cette cellule des formats différents"),
-  asBefore: "Comme avant",
   nameQuestion: "A et B ont renommé cette feuille différemment",
   feature: { merge: "A et B ont fusionné des cellules qui se chevauchent", validation: "A et B ont posé ici des validations différentes", link: "A et B ont posé ici des liens différents", note: "A et B ont écrit ici des notes différentes", name: "A et B ont défini ce nom différemment" },
+  rule: rules({
+    list: "liste", whole: "nombre entier", decimal: "nombre", date: "date", time: "heure", textLength: "longueur du texte", custom: "formule", between: "entre", notBetween: "hors de",
+  }),
   nothing: "rien",
   notThere: "absente",
   note: "Note",

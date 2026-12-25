@@ -70,7 +70,7 @@ export function linesOf(merge: Merge, s: SheetMerge, kind: "rows" | "columns"): 
     if (i && gone.has(i)) pushGone(i);
   });
   // Room to breathe after the last cell, as in any sheet.
-  const [limit, end] = kind === "rows" ? [MAX_ROW, order.length + 8] : [MAX_COLUMN, Math.max(26, order.length + 2)];
+  const [limit, end] = kind === "rows" ? [MAX_ROW, Math.max(40, order.length + 8)] : [MAX_COLUMN, Math.max(26, order.length + 2)];
   for (let p = order.length + 1; p <= Math.min(limit, end); p++) push(0, p);
 
   const lineOf = new Int32Array(items.o.length).fill(-1), lineAt = new Int32Array(Math.min(limit, end) + 2).fill(-1);
@@ -79,12 +79,13 @@ export function linesOf(merge: Merge, s: SheetMerge, kind: "rows" | "columns"): 
     if (i) for (let n = 0; n < count[line]; n++) lineOf[i + n] = line;
   });
 
+  const disputed = new Set(merge.pending.flatMap((c) => (c.sheet === s.number && c.kind === `order-${kind}` ? c[kind] : [])));
   const state = Uint8Array.from(item, (i, line) => {
     if (!i || i > items.count || !s.sheets[O]) return 0;
     if (!items.o[i]) return (items.a[i] ? ADDED_A : 0) | (items.b[i] ? ADDED_B : 0);
     const removed = (items.a[i] ? 0 : REMOVED_A) | (items.b[i] ? 0 : REMOVED_B);
     if (!places[line]) return removed;
-    return (removed && removed | CONTESTED) | (items.moved[i] & 1 ? MOVED_A : 0) | (items.moved[i] & 2 ? MOVED_B : 0);
+    return (removed || disputed.has(i) ? removed | CONTESTED : 0) | (items.moved[i] & 1 ? MOVED_A : 0) | (items.moved[i] & 2 ? MOVED_B : 0);
   });
 
   const moves: Move[] = [];

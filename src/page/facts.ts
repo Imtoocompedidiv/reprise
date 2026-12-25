@@ -44,7 +44,7 @@ export function cellFacts(cell: Inspection, conflict: ConflictView | undefined, 
   if (conflict) facts.push(questionOf(conflict, words));
   const chosen = conflict && conflict.id !== cell.id ? undefined : choice;
   if (chosen !== undefined) facts.push(typeof chosen === "object" ? words.typed : words.chosen[chosen]);
-  if (cell.address && conflict?.kind !== "cell" && (cell.who !== NOBODY || cell.told[0].address)) facts.push(contentFact(cell, words));
+  if (cell.address && conflict?.kind !== "cell" && (cell.who !== NOBODY || (cell.told[0].address && !conflict))) facts.push(contentFact(cell, words));
   if (conflict?.kind !== "rows") facts.push(...lineFacts(cell.row.state, "rows", words));
   if (conflict?.kind !== "columns") facts.push(...lineFacts(cell.column.state, "columns", words));
   if (cell.gap && choice === undefined) facts.push(cell.row.places[1] ? words.toFill("A", "B") : words.toFill("B", "A"));

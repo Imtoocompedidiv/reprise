@@ -323,6 +323,7 @@ export class Grid {
     if (cell.gap) e.classList.add("gap");
     if (cell.unknown) e.classList.add("unknown");
     if (cell.note) e.classList.add("noted");
+    if (cell.rivals) e.classList.add("torn");
     if (cell.rivals) cell.rivals.forEach((text, i) => e.append(element("span", `rival ${i ? "b" : "a"}${text ? "" : " blank"}`, text || this.#words.empty)));
     else if (cell.text) {
       const text = element(cell.removed ? "del" : "span", "text", cell.text);

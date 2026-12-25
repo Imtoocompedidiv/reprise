@@ -136,17 +136,20 @@ def plan(sheet, columns, filled, rng):
 
 
 def apply(document, name, edits):
-    """Makes the edits from the bottom up, so that those that remain keep their place."""
+    """
+    Makes the edits, from the bottom up so that those that remain keep their place. Rows are deleted last:
+    when a row is inserted after another was deleted, LibreOffice brings back references to the deleted one.
+    """
     sheet = document.Sheets.getByName(name)
-    for kind, row, *rest in sorted(edits, key=lambda e: -e[1]):
-        if kind == "set":
-            sheet.getCellByPosition(rest[0], row).Value = rest[1]
-        elif kind == "insert":
-            sheet.Rows.insertByIndex(row, 1)
-            sheet.getCellByPosition(0, row).String = f"Row added by {rest[0]}"
-            sheet.getCellByPosition(1, row).Value = 7 if rest[0] == "A" else 8
-        else:
-            sheet.Rows.removeByIndex(row, 1)
+    of = lambda kind: sorted((e[1:] for e in edits if e[0] == kind), key=lambda e: -e[0])
+    for row, column, value in of("set"):
+        sheet.getCellByPosition(column, row).Value = value
+    for row, side in of("insert"):
+        sheet.Rows.insertByIndex(row, 1)
+        sheet.getCellByPosition(0, row).String = f"Row added by {side}"
+        sheet.getCellByPosition(1, row).Value = 7 if side == "A" else 8
+    for row, in of("delete"):
+        sheet.Rows.removeByIndex(row + sum(at <= row for at, _ in of("insert")), 1)
 
 
 def cells(path, values):

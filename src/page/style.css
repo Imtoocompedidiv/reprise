@@ -129,7 +129,7 @@ main { flex: 1; min-height: 0; display: flex; flex-direction: column; background
 #facts li:first-child { font-weight: 600; }
 #facts li + li { color: var(--soft); }
 #choices { grid-area: choices; display: grid; grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; gap: 8px; padding-right: 16px; min-width: 0; }
-.box { display: grid; grid-template-rows: 20px minmax(0, 1fr); align-content: start; min-height: 0; padding: 5px 10px 6px; border: 1px solid var(--edge); border-radius: 3px; background: var(--paper); text-align: left; overflow: hidden; }
+.box { display: grid; grid-template-rows: 20px minmax(0, 1fr) auto; align-content: start; min-height: 0; padding: 5px 10px 6px; border: 1px solid var(--edge); border-radius: 3px; background: var(--paper); text-align: left; overflow: hidden; }
 .box.a { background: var(--a-tint); border-color: var(--a); }
 .box.b { background: var(--b-tint); border-color: var(--b); }
 .box.quiet { background: var(--paper); border-color: var(--line); color: var(--soft); }
@@ -140,7 +140,8 @@ button.box:hover { box-shadow: inset 0 0 0 1px currentColor; }
 .who .at { color: var(--soft); }
 .who .kept { margin-left: auto; font-weight: 600; color: var(--ink); }
 .box .text { grid-area: 2 / 1; overflow: auto; font-size: 15px; line-height: 20px; overflow-wrap: anywhere; }
-.box .detail { grid-row: 1; grid-column: 1; justify-self: end; color: var(--soft); font-size: 13px; }
+.box .detail { grid-area: 3 / 1; color: var(--soft); font-size: 13px; line-height: 18px; }
+.sample { display: inline-block; min-width: 72px; padding: 0 8px; line-height: 21px; background: #fff; color: #000; }
 .box.result { background: var(--paper); border-color: var(--ink); }
 .result input { width: 100%; height: 30px; margin-top: 4px; padding: 0 6px; border: 1px solid var(--edge); border-radius: 2px; font-size: 15px; background: #fff; }
 .result input::placeholder { color: var(--soft); }
@@ -219,7 +220,8 @@ button.box:hover { box-shadow: inset 0 0 0 1px currentColor; }
 .cell.settled.a { background: var(--a-tint); }
 .cell.settled.b { background: var(--b-tint); }
 .cell.settled::before { background-image: var(--stitch-done); }
-.cell.open { padding: 0; align-items: stretch; box-shadow: inset 0 0 0 2px var(--open); background: var(--open-tint); }
+.cell.open { box-shadow: inset 0 0 0 2px var(--open); background: var(--open-tint); }
+.cell.torn { padding: 0; align-items: stretch; }
 .rival { flex: 1 1 50%; min-width: 0; padding: 0 5px 0 11px; overflow: hidden; text-overflow: ellipsis; text-align: right; background: 3px 4px / 7px 7px no-repeat; border: 2px solid var(--open); }
 .rival + .rival { border-left: 0; }
 .rival.a { background-color: var(--a-tint); background-image: var(--stitch-a); }

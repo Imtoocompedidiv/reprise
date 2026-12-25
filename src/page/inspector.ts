@@ -3,7 +3,7 @@ import { BY_A, BY_B, CONFLICT, NOBODY } from "../engine/merge.ts";
 import type { Choice } from "../engine/merge.ts";
 import { byId, element } from "./dom.ts";
 import { cellFacts } from "./facts.ts";
-import type { ConflictView, Inspection, Told } from "./protocol.ts";
+import type { ConflictView, Dress, Inspection, Told } from "./protocol.ts";
 import type { Words } from "./words.ts";
 
 export interface InspectorEvents {
@@ -28,6 +28,8 @@ interface Option {
   text: string;
   /** Second line: the value of a formula. */
   detail?: string;
+  /** Format to show the text in, when it is what differs. */
+  dress?: Dress;
   quiet?: boolean;
 }
 
@@ -74,7 +76,7 @@ export class Inspector {
   #boxes(cell: Inspection | undefined, conflict: ConflictView | undefined, words: Words): HTMLElement[] {
     const pick = (id: string, current: Choice | undefined, options: Option[]) => options.map((o) => this.#option(id, current, o, words));
     if (conflict && conflict.kind !== "cell") {
-      const { id, kind, choice, removedBy, texts } = conflict;
+      const { id, kind, choice, removedBy, texts, label } = conflict;
       if (kind === "rows" || kind === "columns" || kind === "sheet") {
         const keeper = removedBy === "a" ? "b" : "a", side = keeper === "a" ? 1 : 2;
         return [
@@ -82,10 +84,12 @@ export class Inspector {
           ...(cell?.told[0].address ? [this.#reading(words.base, "o", cell.told[0], words), this.#reading(keeper.toUpperCase(), keeper, cell.told[side], words)] : []),
         ];
       }
-      const labels = ({ "order-rows": words.orderOf, "order-columns": words.orderOf } as Partial<Record<string, typeof words.orderOf>>)[kind];
-      const facets = (side: 0 | 1) => cell?.facets[side].map((f) => words.facets[f]).join(", ") || words.same;
-      const say = kind === "format" ? [words.asBefore, facets(0), facets(1)] : labels ? [labels.base, labels.a, labels.b] : texts!.map((t) => t || words.nothing);
-      const boxes = pick(id, choice, (["o", "a", "b"] as const).map((c, i) => ({ choice: c, who: i ? c.toUpperCase() : words.base, text: say[i] })));
+      const boxes = pick(id, choice, (["o", "a", "b"] as const).map((c, i): Option => {
+        const option = { choice: c, who: i ? c.toUpperCase() : words.base }, told = cell?.told[i];
+        if (kind === "format") return { ...option, at: told?.address, text: (told?.value ?? told?.text) || words.empty, detail: i ? cell?.facets[i - 1].map((f) => words.facets[f]).join(", ") : undefined, dress: cell?.dress[i] };
+        if (texts) return { ...option, text: (label === "validation" ? words.rule(texts[i]) : texts[i]) || words.nothing };
+        return { ...option, at: told?.address, text: words.orderOf[c] };
+      }));
       if (kind === "name") boxes.push(this.#result(id, typeof choice === "object" ? choice.text : choice ? texts![["o", "a", "b"].indexOf(choice)] : "", undefined, words));
       return boxes;
     }
@@ -106,12 +110,18 @@ export class Inspector {
     ];
   }
   #option(id: string, current: Choice | undefined, option: Option, words: Words): HTMLElement {
-    const { choice, who, at, text, detail, quiet } = option;
+    const { choice, who, at, text, detail, dress, quiet } = option;
     const box = element("button", `box ${choice}${quiet ? " quiet" : ""}`), head = element("span", "who"), pressed = current === choice;
     head.append(element("i", `stitch ${choice}`), element("b", "", who));
     if (at) head.append(element("span", "at", at));
     if (pressed) head.append(element("span", "kept", words.kept));
-    box.append(head, element("span", "text", text));
+    const body = element("span", "text");
+    if (dress) {
+      const sample = element("span", `sample ${dress.classes}`, text);
+      Object.assign(sample.style, { fontSize: `${dress.size}px`, color: dress.ink ?? "", background: dress.fill ?? "" });
+      body.append(sample);
+    } else body.textContent = text;
+    box.append(head, body);
     if (detail) box.append(element("span", "detail", detail));
     box.setAttribute("aria-pressed", String(pressed));
     box.dataset.key = choice;
@@ -174,6 +184,6 @@ function rounded(text: string, value: string | undefined): boolean {
 const NOTHING: Told = { address: undefined, text: "", value: undefined };
 /** For the conflicts that are not in any cell. */
 const NO_CELL: Inspection = {
-  address: "", id: "", told: [NOTHING, NOTHING, NOTHING], result: NOTHING, who: NOBODY, whoFormat: NOBODY, facets: [[], []], row: { state: 0, places: [0, 0, 0] }, column: { state: 0, places: [0, 0, 0] },
+  address: "", id: "", told: [NOTHING, NOTHING, NOTHING], result: NOTHING, who: NOBODY, whoFormat: NOBODY, facets: [[], []], dress: [undefined, undefined, undefined], row: { state: 0, places: [0, 0, 0] }, column: { state: 0, places: [0, 0, 0] },
   choice: undefined, note: undefined, gap: false, conflicts: [],
 };

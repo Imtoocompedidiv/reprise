@@ -6,11 +6,10 @@ import { saidBy } from "../engine/inspect.ts";
 import { A, B, cellKey, type Choice, type Conflict, keyColumn, keyRow, type Merge, NOBODY, O, ROW_A, ROW_B, type SheetMerge } from "../engine/merge.ts";
 import { address } from "../engine/refs.ts";
 import { Result, type ResultSheet } from "../engine/result.ts";
-import { ALIGNMENT, FILL, FONT } from "../engine/styles.ts";
 import { BOOLEAN, ERROR, NUMBER } from "../engine/values.ts";
 import { calculate } from "../engine/write.ts";
-import { attribute, child, encode, flag, parse } from "../engine/xml.ts";
 import { type Axis, linesOf } from "./lines.ts";
+import { Looks } from "./looks.ts";
 import { ADDED_A, ADDED_B, type Answers, type CellView, type ConflictView, type FileGiven, FROM_A, FROM_B, type Inspection, type Locale, MOVED_A, MOVED_B, OPEN, type Overview, QUIET, REMOVED_A, REMOVED_B, type Saved, type SheetView, type Told } from "./protocol.ts";
 
 const WORDS: Record<Locale, Words> = {
@@ -18,10 +17,6 @@ const WORDS: Record<Locale, Words> = {
   en: { locale: "en-GB", decimal: ".", group: ",", yes: "TRUE", no: "FALSE" },
 };
 
-interface Look {
-  classes: string;
-  align: CellView["align"] | undefined;
-}
 interface Shape {
   rows: Axis;
   columns: Axis;
@@ -32,12 +27,12 @@ export class View implements Answers {
   #result!: Result;
   #calculation!: Calculation;
   readonly #shapes = new Map<number, Shape>();
-  readonly #looks = new Map<number, Look>();
+  #looks!: Looks;
 
   /** Reads the three files and merges them. */
   async open(files: [FileGiven, FileGiven, FileGiven]): Promise<Overview> {
     this.#merge = await mergeWorkbooks(...files);
-    this.#looks.clear();
+    this.#looks = new Looks(this.#merge.context.formats, this.#merge.books);
     this.#refresh();
     return this.#overview();
   }
@@ -138,33 +133,6 @@ export class View implements Answers {
     return { number, rows: lines(rows), columns: lines(columns), tones, merges };
   }
 
-  /** How a format looks, as far as the grid shows it. Colours are left out: here they say who changed what. */
-  #look(format: number): Look {
-    let look = this.#looks.get(format);
-    if (look) return look;
-    const { formats } = this.#merge.context, facets = formats.facets(format);
-    const element = (facet: number) => {
-      const { markup } = formats.markup(facets[facet]);
-      return markup.startsWith("<") ? parse(encode(markup)) : undefined;
-    };
-    const font = element(FONT), alignment = element(ALIGNMENT), fill = element(FILL);
-    const has = (name: string) => {
-      const e = font && child(font, name);
-      return !!e && !["0", "false", "none"].includes(attribute(e, "val") ?? "1");
-    };
-    const pattern = fill?.children[0], classes: string[] = [];
-    if (has("b")) classes.push("bold");
-    if (has("i")) classes.push("italic");
-    if (has("u")) classes.push("underline");
-    if (has("strike")) classes.push("strike");
-    if (Number(font && child(font, "sz") && attribute(child(font, "sz")!, "val")) >= 14) classes.push("large");
-    if (pattern && !["none", undefined].includes(attribute(pattern, "patternType")) && !/FFFFFF"/i.test(formats.markup(facets[FILL]).markup)) classes.push("filled");
-    if (alignment && flag(alignment, "wrapText")) classes.push("wrap");
-    const horizontal = alignment && attribute(alignment, "horizontal");
-    const align = horizontal === "left" || horizontal === "right" || horizontal === "center" ? horizontal : horizontal === "centerContinuous" ? "center" : undefined;
-    this.#looks.set(format, (look = { classes: classes.join(" "), align }));
-    return look;
-  }
   #show(value: number, format: number, locale: Locale): { text: string; align: CellView["align"] } {
     const { values, formats } = this.#merge.context, kind = values.kinds[value];
     const text = formatValue(values.data[value], formats.code(format), WORDS[locale], this.#merge.books[O].date1904);
@@ -188,7 +156,7 @@ export class View implements Answers {
       for (let k = own.start[row]; k < own.start[row + 1]; k++) {
         const c = columns.lineAt[own.column[k]];
         if (c < span[0] || c >= span[1] || c === undefined) continue;
-        const column = columns.item[c], look = this.#look(own.format[k]), key = cellKey(item, column);
+        const column = columns.item[c], look = this.#looks.look(own.format[k]), key = cellKey(item, column);
         const cell: CellView = { line, column: c, text: "", align: "left", look: look.classes, who: own.who[k], whoFormat: own.whoFormat[k] };
         const formula = this.#result.formulaAt(own, k), value = formula ? this.#calculation.value(formula) : own.content[k];
         if (formula && (formulas || value === undefined)) {
@@ -196,7 +164,7 @@ export class View implements Answers {
           cell.unknown = !formulas;
         } else if (value) Object.assign(cell, this.#show(value, own.format[k], locale));
         if (look.align && !(formula && formulas)) cell.align = look.align;
-        const choice = merge.choiceFor(s, item, column);
+        const restyled = s.formatConflicts.get(key), choice = merge.choiceFor(s, item, column) ?? (restyled && merge.choices.get(restyled.id));
         if (choice !== undefined) cell.choice = typeof choice === "object" ? "typed" : choice;
         else if (s.cellConflicts.has(key)) {
           const [, a, b] = this.#told(s, item, column, locale);
@@ -244,7 +212,7 @@ export class View implements Answers {
     const nothing: Told = { address: undefined, text: "", value: undefined };
     const places = (axis: SheetMerge["rows"], item: number): [number, number, number] => (item ? [axis.items.o[item], axis.items.a[item], axis.items.b[item]] : [0, 0, 0]);
     const out: Inspection = {
-      address: r && c ? address(r, c) : "", id: `cell:${number}:${row}:${column}`, told: [nothing, nothing, nothing], result: nothing, who: NOBODY, whoFormat: NOBODY, facets: [[], []],
+      address: r && c ? address(r, c) : "", id: `cell:${number}:${row}:${column}`, told: [nothing, nothing, nothing], result: nothing, who: NOBODY, whoFormat: NOBODY, facets: [[], []], dress: [undefined, undefined, undefined],
       row: { state: shape.rows.state[line], places: places(s.rows, row) }, column: { state: shape.columns.state[at], places: places(s.columns, column) },
       choice: undefined, note: undefined, gap: false, conflicts: [],
     };
@@ -254,6 +222,7 @@ export class View implements Answers {
     out.choice = merge.choiceFor(s, row, column);
     out.gap = merge.gaps.get(number)?.includes(key) ?? false;
     const formats = merge.formats(s, cell), facets = formats.map((f) => (f === undefined ? undefined : merge.context.formats.facets(f)));
+    out.dress = formats.map((f, v) => (f === undefined ? undefined : this.#looks.dress(f, v))) as Inspection["dress"];
     out.facets = [A, B].map((v) => (facets[O] && facets[v] ? facets[O].flatMap((f, i) => (f === facets[v]![i] ? [] : [i])) : [])) as Inspection["facets"];
     if (r && c) {
       out.who = cell.content;

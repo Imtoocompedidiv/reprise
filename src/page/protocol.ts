@@ -103,6 +103,14 @@ export interface Told {
   /** Value of a formula, as it is displayed. */
   value: string | undefined;
 }
+/** A format as it is in the workbook. */
+export interface Dress {
+  classes: string;
+  /** In pixels. */
+  size: number;
+  ink: string | undefined;
+  fill: string | undefined;
+}
 export interface Inspection {
   address: string;
   id: string;
@@ -112,6 +120,8 @@ export interface Inspection {
   whoFormat: number;
   /** Aspects of the format that each side changed. */
   facets: [number[], number[]];
+  /** Format of the cell in each version that has it. */
+  dress: [Dress | undefined, Dress | undefined, Dress | undefined];
   row: { state: number; places: [number, number, number] };
   column: { state: number; places: [number, number, number] };
   choice: Choice | undefined;

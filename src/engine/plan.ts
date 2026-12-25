@@ -406,8 +406,8 @@ export function linkTarget(sheet: Sheet, link: Element): string {
 /** Says in a few words what a rule or a link does, for the person who has to choose. */
 function describe(s: SheetMerge, { version, element, formulas }: Piece): string {
   if (element.local === "hyperlink") return linkTarget(s.sheets[version]!, element) || formulas[0] || "";
-  const words = [attribute(element, "type"), attribute(element, "operator"), ...formulas].filter(Boolean);
-  return words.join(" ");
+  const type = attribute(element, "type"), compares = !["list", "custom", "none", undefined].includes(type);
+  return [type, compares && (attribute(element, "operator") ?? "between"), formulas.join(" / ")].filter(Boolean).join(" ");
 }
 
 const relation = (sheet: Sheet, type: string): Relation | undefined => sheet.relations.find((r) => r.type === type && !r.external);
