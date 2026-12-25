@@ -31,6 +31,15 @@ const LT = 60, GT = 62, SLASH = 47, BANG = 33, QUESTION = 63, EQUALS = 61;
 const utf8 = new TextDecoder("utf-8", { fatal: true });
 const encoder = new TextEncoder();
 export const encode = (text: string) => encoder.encode(text);
+export function concat(list: Uint8Array[]): Uint8Array {
+  const all = new Uint8Array(list.reduce((n, bytes) => n + bytes.length, 0));
+  let at = 0;
+  for (const bytes of list) {
+    all.set(bytes, at);
+    at += bytes.length;
+  }
+  return all;
+}
 
 const invalid = (detail: string) => new WorkbookError("xml", detail);
 
@@ -209,13 +218,15 @@ export function textOf(bytes: Uint8Array, element: Element): string {
  * A text that is equal for two elements that mean the same thing: prefixes, namespace declarations,
  * order of attributes, quotes, spaces between tags and revision identifiers do not count.
  */
-export function canonical(bytes: Uint8Array, element: Element, ignore: (attribute: string, element: string) => boolean = () => false): string {
+export function canonical(
+  bytes: Uint8Array, element: Element, ignore: (attribute: string, element: string) => boolean = () => false, skip: (child: Element) => boolean = () => false,
+): string {
   const attributes = element.attributes
     .filter((a) => a.name !== "xmlns" && !/^(xmlns|xr\d*|x14ac):|^mc:Ignorable$/.test(a.name) && !ignore(a.name, element.local))
     .map((a) => `${a.name.slice(a.name.indexOf(":") + 1)}=${JSON.stringify(a.value)}`)
     .sort();
   const inside = element.children.length
-    ? element.children.map((c) => canonical(bytes, c, ignore)).join("")
+    ? element.children.filter((c) => !skip(c)).map((c) => canonical(bytes, c, ignore, skip)).join("")
     : JSON.stringify(textOf(bytes, element));
   return `<${element.local} ${attributes.join(" ")}>${inside}</>`;
 }
@@ -236,7 +247,9 @@ export class Edits {
   insert(at: number, text: string) {
     this.replace(at, at, text);
   }
+  /** Removes an element, and forgets what was asked for inside it. */
   remove(element: Element) {
+    if (element.children.length) this.#list = this.#list.filter((e) => e.from < element.from || e.to > element.to);
     this.replace(element.from, element.to, "");
   }
   /** Changes an attribute, adds it, or removes it when the value is undefined. */
@@ -247,11 +260,12 @@ export class Edits {
     else if (!found && value !== undefined) this.insert(element.from + 1 + element.name.length, ` ${name}="${escapeAttribute(value)}"`);
   }
   setText(element: Element, text: string) {
-    if (element.close === element.open) throw invalid(`"${element.name}" cannot hold text`);
-    this.replace(element.open, element.close, escapeText(text));
+    if (element.close === element.open) this.append(element, escapeText(text));
+    else this.replace(element.open, element.close, escapeText(text));
   }
   /** Adds markup as the last thing inside an element, even when it is written `<a/>`. */
   append(element: Element, markup: string) {
+    if (!markup) return;
     if (this.bytes[element.open - 2] === SLASH && element.close === element.open) {
       this.replace(element.open - 2, element.open, `>${markup}</${element.name}>`);
     } else this.insert(element.close, markup);

@@ -1,7 +1,7 @@
 /** Reads a workbook into the shape the merge works on. The bytes of every part stay at hand. */
 import { WorkbookError } from "./errors.ts";
 import { Formulas } from "./formula.ts";
-import { type Grid, plainText, readGrid } from "./grid.ts";
+import { type Grid, readGrid, readText } from "./grid.ts";
 import { Package, type Relation } from "./package.ts";
 import { Formats, Stylesheet } from "./styles.ts";
 import { Ints, Values } from "./values.ts";
@@ -72,7 +72,7 @@ export interface Workbook {
 }
 
 const EMPTY_GRID = (): Grid => ({
-  rows: 0, used: 0, width: 0, start: new Int32Array(2), column: new Int32Array(0), style: new Int32Array(0), content: new Int32Array(0),
+  rows: 0, used: 0, width: 0, extent: 0, start: new Int32Array(2), column: new Int32Array(0), style: new Int32Array(0), content: new Int32Array(0),
   from: new Int32Array(0), to: new Int32Array(0), formulas: [], rowFrom: new Int32Array(2), rowTo: new Int32Array(2), rowElements: new Map(),
 });
 
@@ -89,7 +89,7 @@ function readShared(path: string, bytes: Uint8Array, context: Context): SharedSt
       if (item.local === "si") {
         from.push(item.from);
         to.push(item.to);
-        content.push(context.values.text(plainText(bytes, item)));
+        content.push(readText(bytes, item, context.values));
       }
       at = item.to;
     }

@@ -1,11 +1,14 @@
 /** The cells of a sheet, read from the bytes of its <sheetData> in one pass, into arrays of numbers. */
 import { WorkbookError } from "./errors.ts";
 import { ABS_C1, ABS_C2, ABS_R1, ABS_R2, AREA, CELL, COLUMNS, type Formulas, lex, type Reference, ROWS, writeReference } from "./formula.ts";
-import { address, MAX_COLUMN, MAX_ROW } from "./refs.ts";
+import { address, MAX_COLUMN, MAX_ROW, readRange } from "./refs.ts";
+import { fontKey } from "./styles.ts";
 import { Ints, type Values } from "./values.ts";
-import { decode, type Element, flag, parseElement, readTag, textOf, unescape } from "./xml.ts";
+import { decode, type Element, parseElement, readTag, textOf, unescape } from "./xml.ts";
 
-export const PLAIN = 0, ARRAY = 1, SHARED = 2, SHARED_MASTER = 3, DATA_TABLE = 4;
+export const PLAIN = 0, ARRAY = 1, SHARED = 2, SHARED_MASTER = 3, DATA_TABLE = 4, SPILLED = 5;
+/** Array formulas and data tables fill a block of cells that only moves as a whole. */
+export const isBlock = (kind: number) => kind === ARRAY || kind === DATA_TABLE || kind === SPILLED;
 
 export interface CellFormula {
   /** Number of the text in Formulas. For a shared formula, the text this cell would have on its own. */
@@ -22,8 +25,9 @@ export interface Grid {
   /** Last row that has a <row> element, and last row that holds something. */
   rows: number;
   used: number;
-  /** Last column that holds something. */
+  /** Last column that holds something, and last column that has a cell, even an empty one with a format. */
   width: number;
+  extent: number;
   /** Cells of row r: from start[r] to start[r + 1]. */
   start: Int32Array;
   column: Int32Array;
@@ -91,7 +95,7 @@ export function readGrid(bytes: Uint8Array, open: number, close: number, shared:
   const list: CellFormula[] = [];
   const rowElements = new Map<number, Element>();
   const masters = new Map<number, { row: number; column: number; text: string; references: Reference[] }>();
-  let row = 0, used = 0, width = 0;
+  let row = 0, used = 0, width = 0, extent = 0;
   start.push(0);
   rowFrom.push(0);
   rowTo.push(0);
@@ -198,7 +202,7 @@ export function readGrid(bytes: Uint8Array, open: number, close: number, shared:
           }
           const inner = parseElement(bytes, at);
           if (inner.local === "v") holds = value(inner, type);
-          else if (inner.local === "is") holds = values.text(plainText(bytes, inner));
+          else if (inner.local === "is") holds = readText(bytes, inner, values);
           else if (inner.local === "f") formula = inner;
           at = inner.to;
         }
@@ -208,6 +212,7 @@ export function readGrid(bytes: Uint8Array, open: number, close: number, shared:
         used = row;
         if (place > width) width = place;
       }
+      if (place > extent) extent = place;
       column.push(place);
       style.push(s);
       content.push(holds);
@@ -256,20 +261,43 @@ export function readGrid(bytes: Uint8Array, open: number, close: number, shared:
     return -list.push({ id: formulas.add(text), kind, range, group, cached });
   }
 
-  return {
-    rows: row, used, width, start: start.done(), column: column.done(), style: style.done(), content: content.done(),
+  const grid: Grid = {
+    rows: row, used, width, extent, start: start.done(), column: column.done(), style: style.done(), content: content.done(),
     from: from.done(), to: to.done(), formulas: list, rowFrom: rowFrom.done(), rowTo: rowTo.done(), rowElements,
   };
+  spill(grid);
+  return grid;
 }
 
-/** Text of a string item or an inline string, without its phonetic guide. */
-export function plainText(bytes: Uint8Array, item: Element): string {
-  let text = "";
+/**
+ * The cells that an array formula fills hold nothing but its last results. They are not values that
+ * somebody typed, so they are read as parts of the formula.
+ */
+function spill(grid: Grid) {
+  for (const f of grid.formulas.slice()) {
+    if (f.kind !== ARRAY && f.kind !== DATA_TABLE) continue;
+    const area = readRange(f.range);
+    if (!area || (area.r1 === area.r2 && area.c1 === area.c2)) continue;
+    for (let r = area.r1; r <= Math.min(area.r2, grid.rows); r++)
+      for (let c = area.c1; c <= area.c2; c++) {
+        const k = findCell(grid, r, c);
+        if (k >= 0 && grid.content[k] >= 0) grid.content[k] = -grid.formulas.push({ ...f, kind: SPILLED, cached: grid.content[k] });
+      }
+  }
+}
+
+/** Text of a string item or an inline string, without its phonetic guide, with the formats of its runs. */
+export function readText(bytes: Uint8Array, item: Element, values: Values): number {
+  let text = "", runs = "", last = "";
   for (const part of item.children) {
     if (part.local === "t") text += textOf(bytes, part);
-    else if (part.local === "r") for (const t of part.children) if (t.local === "t") text += textOf(bytes, t);
+    else if (part.local === "r") {
+      const font = part.children.find((c) => c.local === "rPr"), key = font ? fontKey(font) : "";
+      if (key !== last) runs += `${text.length}:${(last = key)}\n`;
+      for (const t of part.children) if (t.local === "t") text += textOf(bytes, t);
+    }
   }
-  return text;
+  return runs ? values.rich(text, runs) : values.text(text);
 }
 
 /** Index of the cell in a grid, or -1. */
@@ -285,5 +313,3 @@ export function findCell(grid: Grid, row: number, column: number): number {
   }
   return -1;
 }
-
-export const isHidden = (element: Element | undefined) => !!element && flag(element, "hidden");

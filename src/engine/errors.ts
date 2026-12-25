@@ -7,6 +7,7 @@ const MESSAGES = {
   "xml": "A part of the workbook is not valid XML.",
   "structure": "The file is an archive but its workbook structure is incomplete.",
   "binary": "Binary workbooks (.xlsb) are not supported. Save the file as .xlsx.",
+  "dates": "The three workbooks do not count dates from the same year (1900 or 1904), so their values cannot be mixed.",
   "limits": "The result would exceed the size of a sheet.",
 } as const;
 export type Refusal = keyof typeof MESSAGES;

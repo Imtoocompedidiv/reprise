@@ -78,7 +78,7 @@ function colour(element: Element | undefined): string {
 const isOn = (element: Element) => !["0", "false", "none"].includes(attribute(element, "val") ?? "1");
 
 /** Keys that are equal when the formats look the same, whatever the program that wrote them. */
-function fontKey(font: Element): string {
+export function fontKey(font: Element): string {
   const parts: string[] = [];
   for (const c of font.children) {
     if (["family", "charset", "scheme", "extLst"].includes(c.local)) continue;
@@ -116,7 +116,7 @@ function attributesKey(element: Element | undefined): string {
     .sort().join("|");
 }
 
-export const markupOf = (bytes: Uint8Array, element: Element) => decode(bytes, element.from, element.to);
+const markupOf = (bytes: Uint8Array, element: Element) => decode(bytes, element.from, element.to);
 function withoutExtensions(bytes: Uint8Array, element: Element): string {
   const extension = child(element, "extLst");
   return extension ? decode(bytes, element.from, extension.from) + decode(bytes, extension.to, element.to) : markupOf(bytes, element);
@@ -127,6 +127,7 @@ const EMPTY_SHEET =
   '<fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border/></borders>' +
   '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/></cellXfs></styleSheet>';
 
+/** The formats of a workbook, as read. */
 export class Stylesheet {
   readonly bytes: Uint8Array;
   readonly root: Element;
@@ -134,48 +135,41 @@ export class Stylesheet {
   readonly formats: Int32Array;
   /** Number in Formats of each differential format. */
   readonly differentials: number[];
-  readonly #known: Formats;
-  readonly #edits: Edits;
-  readonly #indexes = new Map<number, number>();
-  readonly #tables: { element: Element | undefined; facets: number[]; added: string[] }[] = [];
-  readonly #codes = new Map<string, number>();
-  readonly #names: string[] = [];
-  readonly #added: string[] = [];
-  readonly #addedCodes: string[] = [];
-  readonly #addedDifferentials: string[] = [];
+  /** Facet of each font, fill and border, in the order of the file. */
+  readonly tables: number[][] = [];
+  /** Identifiers of the number formats that the workbook defines. */
+  readonly codes = new Map<string, number>();
+  /** Named style of each entry of cellStyleXfs. */
+  readonly names: string[] = [];
 
   constructor(known: Formats, bytes?: Uint8Array) {
     this.bytes = bytes ?? new TextEncoder().encode(EMPTY_SHEET);
-    this.#known = known;
     this.root = parse(this.bytes);
-    this.#edits = new Edits(this.bytes);
     const get = (name: string) => child(this.root, name);
     const codes = new Map<number, string>();
     for (const f of childrenOf(get("numFmts"), "numFmt")) codes.set(Number(attribute(f, "numFmtId")), attribute(f, "formatCode") ?? "General");
-    for (const [id, code] of codes) this.#codes.set(code, id);
+    for (const [id, code] of codes) this.codes.set(code, id);
 
     const table = (kind: number, name: string, item: string, key: (e: Element) => string) => {
-      const element = get(name);
-      this.#tables[kind] = { element, facets: childrenOf(element, item).map((e) => known.facet(kind, key(e), withoutExtensions(this.bytes, e))), added: [] };
+      this.tables[kind] = childrenOf(get(name), item).map((e) => known.facet(kind, key(e), withoutExtensions(this.bytes, e)));
     };
     table(FONT, "fonts", "font", fontKey);
     table(FILL, "fills", "fill", (e) => fillKey(this.bytes, e));
     table(BORDER, "borders", "border", borderKey);
     const parents = childrenOf(get("cellStyleXfs"), "xf").length;
-    for (let i = 0; i < parents; i++) this.#names.push("Normal");
+    for (let i = 0; i < parents; i++) this.names.push("Normal");
     for (const s of childrenOf(get("cellStyles"), "cellStyle")) {
       const index = Number(attribute(s, "xfId"));
       // Built-in styles are translated by some programs, their number is not.
-      if (index < parents) this.#names[index] = attribute(s, "builtinId") === "0" ? "Normal" : (attribute(s, "name") ?? "Normal");
+      if (index < parents) this.names[index] = attribute(s, "builtinId") === "0" ? "Normal" : (attribute(s, "name") ?? "Normal");
     }
 
-    const entries = childrenOf(get("cellXfs"), "xf");
-    this.formats = Int32Array.from(entries, (xf) => {
+    this.formats = Int32Array.from(childrenOf(get("cellXfs"), "xf"), (xf) => {
       const number = Number(attribute(xf, "numFmtId") ?? 0);
-      const code = codes.get(number) ?? BUILT_IN[number] ?? `General`;
+      const code = codes.get(number) ?? BUILT_IN[number] ?? "General";
       const alignment = child(xf, "alignment"), protection = child(xf, "protection");
-      const pick = (kind: number, name: string) => this.#tables[kind].facets[Number(attribute(xf, name) ?? 0)] ?? known.facet(kind, "", "");
-      const named = this.#names[Number(attribute(xf, "xfId") ?? 0)] ?? "Normal";
+      const pick = (kind: number, name: string) => this.tables[kind][Number(attribute(xf, name) ?? 0)] ?? known.facet(kind, "", "");
+      const named = this.names[Number(attribute(xf, "xfId") ?? 0)] ?? "Normal";
       return known.add([
         known.facet(NUMBER_FORMAT, code, code, codes.has(number) ? undefined : number),
         pick(FONT, "fontId"), pick(FILL, "fillId"), pick(BORDER, "borderId"),
@@ -184,81 +178,95 @@ export class Stylesheet {
         known.facet(NAMED_STYLE, named, named),
       ]);
     });
-    this.formats.forEach((format, i) => {
-      if (!this.#indexes.has(format)) this.#indexes.set(format, i);
-    });
     this.differentials = childrenOf(get("dxfs"), "dxf").map((d) => known.differential(canonical(this.bytes, d)));
   }
-
   /** Format of an index found in a cell. */
   format(index: number): number {
     return this.formats[index] ?? this.formats[0];
   }
+}
 
-  /** Index of a format in this stylesheet, which receives it if it lacks it. */
+const TABLES = ["numFmts", "fonts", "fills", "borders", "cellStyleXfs", "cellXfs", "cellStyles", "dxfs", "tableStyles", "colors", "extLst"];
+/** A stylesheet that receives the formats it lacks. */
+export class StyleWriter {
+  readonly #known: Formats;
+  readonly #sheet: Stylesheet;
+  readonly #indexes = new Map<number, number>();
+  readonly #facets: number[][];
+  readonly #codes: Map<string, number>;
+  readonly #differentials: number[];
+  /** Markup to add to each table. */
+  readonly #added = new Map<string, string[]>();
+
+  constructor(known: Formats, sheet: Stylesheet) {
+    this.#known = known;
+    this.#sheet = sheet;
+    this.#facets = sheet.tables.map((list) => [...list]);
+    this.#codes = new Map(sheet.codes);
+    this.#differentials = [...sheet.differentials];
+    sheet.formats.forEach((format, i) => {
+      if (!this.#indexes.has(format)) this.#indexes.set(format, i);
+    });
+  }
+  #add(table: string, markup: string) {
+    const list = this.#added.get(table);
+    if (list) list.push(markup);
+    else this.#added.set(table, [markup]);
+  }
+
+  /** Index of a format in the stylesheet. */
   index(format: number): number {
     let index = this.#indexes.get(format);
     if (index !== undefined) return index;
-    const facets = this.#known.facets(format);
-    const ids = [FONT, FILL, BORDER].map((kind) => {
-      const table = this.#tables[kind];
-      const found = table.facets.indexOf(facets[kind]);
-      if (found >= 0) return found;
-      const { markup } = this.#known.markup(facets[kind]);
-      if (!markup) return 0;
-      table.added.push(markup);
-      return table.facets.push(facets[kind]) - 1;
-    });
+    const facets = this.#known.facets(format), markup = (kind: number) => this.#known.markup(facets[kind]).markup;
+    const place = (kind: number, table: string) => {
+      const list = this.#facets[kind], found = list.indexOf(facets[kind]);
+      if (found >= 0 || !markup(kind)) return Math.max(0, found);
+      this.#add(table, markup(kind));
+      return list.push(facets[kind]) - 1;
+    };
+    const font = place(FONT, "fonts"), fill = place(FILL, "fills"), border = place(BORDER, "borders");
     const number = this.#known.markup(facets[NUMBER_FORMAT]);
     let code = number.id ?? this.#codes.get(number.markup);
     if (code === undefined) {
       code = Math.max(163, ...this.#codes.values()) + 1;
       this.#codes.set(number.markup, code);
-      this.#addedCodes.push(`<numFmt numFmtId="${code}" formatCode="${escapeAttribute(number.markup)}"/>`);
+      this.#add("numFmts", `<numFmt numFmtId="${code}" formatCode="${escapeAttribute(number.markup)}"/>`);
     }
-    const parent = Math.max(0, this.#names.indexOf(this.#known.markup(facets[NAMED_STYLE]).markup));
-    const inner = this.#known.markup(facets[ALIGNMENT]).markup + this.#known.markup(facets[PROTECTION]).markup;
-    const apply = [["Number", code], ["Font", ids[0]], ["Fill", ids[1]], ["Border", ids[2]]].filter(([, id]) => id).map(([name]) => ` apply${name}${name === "Number" ? "Format" : ""}="1"`).join("");
-    const extra = (this.#known.markup(facets[ALIGNMENT]).markup ? ' applyAlignment="1"' : "") + (this.#known.markup(facets[PROTECTION]).markup ? ' applyProtection="1"' : "");
-    this.#added.push(`<xf numFmtId="${code}" fontId="${ids[0]}" fillId="${ids[1]}" borderId="${ids[2]}" xfId="${parent}"${apply}${extra}${inner ? `>${inner}</xf>` : "/>"}`);
-    index = this.formats.length + this.#added.length - 1;
+    const parent = Math.max(0, this.#sheet.names.indexOf(markup(NAMED_STYLE)));
+    const applied = Object.entries({ NumberFormat: code, Font: font, Fill: fill, Border: border, Alignment: markup(ALIGNMENT), Protection: markup(PROTECTION) });
+    const inner = markup(ALIGNMENT) + markup(PROTECTION);
+    this.#add("cellXfs", `<xf numFmtId="${code}" fontId="${font}" fillId="${fill}" borderId="${border}" xfId="${parent}"${applied.map(([name, on]) => (on ? ` apply${name}="1"` : "")).join("")}${inner ? `>${inner}</xf>` : "/>"}`);
+    index = this.#sheet.formats.length + this.#added.get("cellXfs")!.length - 1;
     this.#indexes.set(format, index);
     return index;
   }
 
-  /** Index of a differential format of another stylesheet, which this one receives if it lacks it. */
+  /** Index of a differential format of another stylesheet. */
   differential(from: Stylesheet, index: number): number {
     const wanted = from.differentials[index];
     if (wanted === undefined) return 0;
-    const found = this.differentials.indexOf(wanted);
+    const found = this.#differentials.indexOf(wanted);
     if (found >= 0) return found;
-    const source = childrenOf(child(from.root, "dxfs"), "dxf")[index];
-    this.#addedDifferentials.push(withoutExtensions(from.bytes, source));
-    return this.differentials.push(wanted) - 1;
+    this.#add("dxfs", withoutExtensions(from.bytes, childrenOf(child(from.root, "dxfs"), "dxf")[index]));
+    return this.#differentials.push(wanted) - 1;
   }
 
   /** The part with its additions, or undefined if nothing was added. */
   result(): Uint8Array | undefined {
-    const edits = this.#edits;
-    const order = ["numFmts", "fonts", "fills", "borders", "cellStyleXfs", "cellXfs", "cellStyles", "dxfs", "tableStyles", "colors", "extLst"];
-    const add = (name: string, items: string[]) => {
-      if (!items.length) return;
-      const element = child(this.root, name);
+    const { bytes, root } = this.#sheet, edits = new Edits(bytes);
+    for (const name of TABLES) {
+      const items = this.#added.get(name), element = child(root, name);
+      if (!items) continue;
       if (element) {
         edits.append(element, items.join(""));
         edits.set(element, "count", String(element.children.length + items.length));
       } else {
         // The schema fixes the order of the tables.
-        const next = this.root.children.find((c) => order.indexOf(c.local) > order.indexOf(name));
-        edits.insert(next?.from ?? this.root.close, `<${name} count="${items.length}">${items.join("")}</${name}>`);
+        const next = root.children.find((c) => TABLES.indexOf(c.local) > TABLES.indexOf(name));
+        edits.insert(next?.from ?? root.close, `<${name} count="${items.length}">${items.join("")}</${name}>`);
       }
-    };
-    add("numFmts", this.#addedCodes);
-    add("fonts", this.#tables[FONT].added);
-    add("fills", this.#tables[FILL].added);
-    add("borders", this.#tables[BORDER].added);
-    add("cellXfs", this.#added);
-    add("dxfs", this.#addedDifferentials);
+    }
     return edits.empty ? undefined : edits.apply();
   }
 }

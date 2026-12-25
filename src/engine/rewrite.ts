@@ -43,10 +43,10 @@ export function moveRelative(route: Route, text: string, before: Range, after: R
 }
 const moveFormula = (route: Route, text: string) => route.transport.text(route, route.formulas.add(text));
 
-/** Elements that mean nothing once the cells they are about are gone. */
-const DISPOSABLE = new Set(["mergeCell", "conditionalFormatting", "dataValidation", "hyperlink", "protectedRange", "ignoredError", "sparkline", "cellWatch", "autoFilter", "sortState", "sortCondition"]);
+/** Lists that the schema does not allow to be empty. */
+const LISTS = new Set(["mergeCells", "dataValidations", "hyperlinks", "protectedRanges", "ignoredErrors", "cellWatches", "conditionalFormattings", "sparklines", "sparklineGroup", "sparklineGroups", "ext", "extLst"]);
 
-/** Rewrites the places named in an element. Returns false when the element has lost its purpose. */
+/** Rewrites the places named in an element. Returns false when nothing is left of what it was about. */
 export function rewrite(edits: Edits, element: Element, route: Route): boolean {
   const { bytes } = edits;
   const get = (name: string) => attribute(element, name);
@@ -143,15 +143,19 @@ export function rewrite(edits: Edits, element: Element, route: Route): boolean {
     case "cellWatch": case "sortCondition": case "inputCells": {
       const name = element.local === "sortCondition" ? "ref" : "r";
       const after = moveList(route, get(name) ?? "");
-      if (!after && DISPOSABLE.has(element.local)) return false;
       if (after) edits.set(element, name, after);
-      return true;
+      return !!after || element.local === "inputCells";
     }
     case "f":
       if (!element.children.length) setText(element, moveFormula(route, textOf(bytes, element)));
       return true;
   }
-  for (const c of element.children) if (!rewrite(edits, c, route) && DISPOSABLE.has(c.local)) edits.remove(c);
+  const gone = element.children.filter((c) => !rewrite(edits, c, route));
+  if (!gone.length) return true;
+  const left = element.children.length - gone.length;
+  if (!left && LISTS.has(element.local)) return false;
+  gone.forEach((c) => edits.remove(c));
+  if (get("count")) edits.set(element, "count", String(left));
   return true;
 }
 

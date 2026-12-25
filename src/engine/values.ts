@@ -6,6 +6,7 @@ export class Values {
   readonly data: (number | string | boolean | undefined)[] = [undefined];
   readonly #numbers = new Map<number, number>();
   readonly #texts = new Map<string, number>();
+  readonly #rich = new Map<string, number>();
   readonly #others = new Map<string, number>();
 
   #add(kind: number, value: number | string | boolean) {
@@ -21,6 +22,16 @@ export class Values {
     let id = this.#texts.get(value);
     if (id === undefined) this.#texts.set(value, (id = this.#add(TEXT, value)));
     return id;
+  }
+  /** Text whose runs have formats of their own. It differs from the same text written plainly. */
+  rich(value: string, runs: string): number {
+    const key = `${runs}\n${value}`;
+    let id = this.#rich.get(key);
+    if (id === undefined) this.#rich.set(key, (id = this.#add(TEXT, value)));
+    return id;
+  }
+  isRich(id: number): boolean {
+    return this.kinds[id] === TEXT && this.#texts.get(this.data[id] as string) !== id;
   }
   boolean(value: boolean): number {
     const key = value ? "TRUE" : "FALSE";

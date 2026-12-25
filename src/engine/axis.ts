@@ -17,6 +17,7 @@ export class AxisMap {
   #next?: Int32Array;
   #previous?: Int32Array;
   #from?: Int32Array;
+  #breaks?: Int32Array;
 
   constructor(to: Int32Array, shift: number, limit: number) {
     this.to = to;
@@ -68,6 +69,20 @@ export class AxisMap {
         return true;
       }
     return false;
+  }
+  /** Whether a range arrives whole, in the same order, with nothing inserted in it. */
+  solid(i: number, j: number): boolean {
+    if (this.identity) return true;
+    const { to, size } = this;
+    if (!this.#breaks) {
+      this.#breaks = new Int32Array(size + 2);
+      for (let k = 1; k <= size; k++) {
+        const next = k < size ? to[k + 1] : k + 1 + this.shift;
+        this.#breaks[k + 1] = this.#breaks[k] + (to[k] && next === to[k] + 1 ? 0 : 1);
+      }
+    }
+    if (i > size) return true;
+    return !!to[i] && this.#breaks[Math.min(j, size + 1)] === this.#breaks[i];
   }
   /** Item that arrives at a place, or 0. */
   back(place: number): number {

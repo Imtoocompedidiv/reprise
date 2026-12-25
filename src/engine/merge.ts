@@ -8,10 +8,13 @@
  */
 import { type Alignment, alignGrids } from "./align.ts";
 import { AxisMap } from "./axis.ts";
+import { WorkbookError } from "./errors.ts";
 import { DEAD, STRIDE } from "./formula.ts";
-import { ARRAY, DATA_TABLE, findCell, type Grid } from "./grid.ts";
+import { findCell, type Grid, isBlock } from "./grid.ts";
 import { type Items, listItems, placeItems, type Side } from "./order.ts";
-import { MAX_COLUMN, MAX_ROW } from "./refs.ts";
+import { makePlan, type Plan } from "./plan.ts";
+import { MAX_COLUMN, MAX_ROW, readRange, writeRange } from "./refs.ts";
+import { moveRange } from "./rewrite.ts";
 import { longestIncreasing } from "./sequence.ts";
 import { FACETS } from "./styles.ts";
 import { type SheetRoute, stretchTogether, type TableRoute, Transport, writeSlots } from "./transport.ts";
@@ -43,6 +46,10 @@ export interface Conflict {
 
 export interface Axis {
   items: Items;
+  /** Item of each place of each version, including the blank ones after everything that holds something. */
+  of: [Int32Array, Int32Array, Int32Array];
+  /** Those blank items, which only have formats, with the place they have in the base or would have had. */
+  tail: [item: number, place: number][];
   /** Items in the order of the result, and place of each item, from 1. 0 when it is not there. */
   order: Int32Array;
   place: Int32Array;
@@ -130,20 +137,23 @@ export class Merge {
   /** From each version to the result. Rebuilt with the layout. */
   transports!: [Transport, Transport, Transport];
   /** From the base to A and to B. */
-  #across!: [Transport, Transport];
+  across!: [Transport, Transport];
 
   constructor(context: Context, base: Workbook, a: Workbook, b: Workbook) {
+    if (a.date1904 !== base.date1904 || b.date1904 !== base.date1904) throw new WorkbookError("dates");
     this.context = context;
     this.books = [base, a, b];
     const none = (): Counts => ({ cells: 0, rowsAdded: 0, rowsRemoved: 0, rowsMoved: 0, columnsAdded: 0, columnsRemoved: 0, columnsMoved: 0, formats: 0 });
     this.counts = [none(), none()];
     this.#pairSheets();
     this.#pairTables();
-    this.#across = [this.#transport(A), this.#transport(B)];
+    this.across = [this.#transport(A), this.#transport(B)];
     for (const s of this.sheets) this.#compare(s);
     this.#contest();
     this.#layout();
     for (const s of this.sheets) this.#confront(s);
+    // The plan adds its own conflicts to the list.
+    void this.plan;
   }
 
   // Sheets, rows and columns -------------------------------------------------------------------------
@@ -243,10 +253,39 @@ export class Merge {
       weight: kind === "rows" && base ? (r) => (this.#isBlankRow(base, r) ? 0.001 : 1) : undefined,
     });
     const none = AxisMap.same(limit);
-    return {
-      items, order: new Int32Array(0), place: new Int32Array(items.count + 1), maps: [none, none, none],
-      toA: new AxisMap(to[0], shiftOf(to[0]), limit), toB: new AxisMap(to[1], shiftOf(to[1]), limit), contested: new Map(),
-    };
+    const toA = new AxisMap(to[0], shiftOf(to[0]), limit), toB = new AxisMap(to[1], shiftOf(to[1]), limit);
+    const { of, tail } = this.#addTail(s, items, [0, toA.shift, toB.shift], kind);
+    return { items, of, tail, order: new Int32Array(0), place: new Int32Array(0), maps: [none, none, none], toA, toB, contested: new Map() };
+  }
+  /**
+   * After the last row that holds something may come rows that only have a format. Nothing tells them
+   * apart, so they are paired by their distance to what precedes them.
+   */
+  #addTail(s: SheetMerge, items: Items, shifts: number[], kind: "rows" | "columns") {
+    const used = [items.ofO, items.ofA, items.ofB].map((of) => of.length - 1);
+    const ends = s.sheets.map((sheet, v) => Math.max(used[v], !sheet ? 0 : kind === "rows" ? sheet.grid.rows : sheet.grid.extent));
+    const of = [items.ofO, items.ofA, items.ofB].map((list, v) => {
+      const all = new Int32Array(ends[v] + 1);
+      all.set(list);
+      return all;
+    }) as Axis["of"];
+    const tail: Axis["tail"] = [], places: number[][] = [];
+    const first = Math.min(...used.map((n, v) => (ends[v] > n ? n + 1 - shifts[v] : Infinity))), last = Math.max(...ends.map((n, v) => n - shifts[v]));
+    for (let r = first; r <= last; r++) {
+      const own = used.map((n, v) => (r + shifts[v] > n && r + shifts[v] <= ends[v] ? r + shifts[v] : 0));
+      if (!own.some(Boolean)) continue;
+      const item = items.count + places.push(own);
+      own.forEach((p, v) => p && (of[v][p] = item));
+      tail.push([item, r]);
+    }
+    if (places.length)
+      for (const [v, name] of (["o", "a", "b"] as const).entries()) {
+        const all = new Int32Array(items.count + 1 + places.length);
+        all.set(items[name]);
+        places.forEach((own, i) => (all[items.count + 1 + i] = own[v]));
+        items[name] = all;
+      }
+    return { of, tail };
   }
   #isBlankRow(grid: Grid, r: number) {
     for (let k = grid.start[r]; k < grid.start[r + 1]; k++) if (grid.content[k]) return false;
@@ -328,7 +367,7 @@ export class Merge {
       if (sheet === o) continue;
       const rows = v === A ? s.rows.items.ofA : s.rows.items.ofB, columns = v === A ? s.columns.items.ofA : s.columns.items.ofB;
       const { items: rowItems } = s.rows, { items: columnItems } = s.columns;
-      const across = this.#across[v - 1], route = across.route(o.name);
+      const across = this.across[v - 1], route = across.route(o.name);
       for (let r = 1; r <= Math.min(grid.used, rows.length - 1); r++) {
         const row = rowItems.o[rows[r]];
         for (let k = grid.start[r]; k < grid.start[r + 1]; k++) {
@@ -353,8 +392,11 @@ export class Merge {
     const before = i < 0 ? 0 : o.content[i], now = x.content[k];
     if (before >= 0 || now >= 0) return before === now;
     const f = o.formulas[-before - 1], g = x.formulas[-now - 1];
-    const special = f.kind === ARRAY || f.kind === DATA_TABLE || g.kind === ARRAY || g.kind === DATA_TABLE;
-    if (special && f.kind !== g.kind) return false;
+    if (isBlock(f.kind) || isBlock(g.kind)) {
+      if (f.kind !== g.kind) return false;
+      const area = readRange(f.range), moved = area && route && moveRange(route, area);
+      if (moved && writeRange(moved) !== g.range.replaceAll("$", "")) return false;
+    }
     return across.explains(route, f.id, g.id);
   }
 
@@ -448,8 +490,15 @@ export class Merge {
     return choice !== removedBy;
   }
 
+  #plan?: Plan;
+  /** What the result holds outside its cells, for the choices made so far. */
+  get plan(): Plan {
+    return (this.#plan ??= makePlan(this, new Map(this.conflicts.map((c) => [c.id, c]))));
+  }
+
   /** Places sheets, rows and columns according to the choices made so far. */
   #layout() {
+    this.#plan = undefined;
     const byId = new Map(this.conflicts.map((c) => [c.id, c]));
     for (const s of this.sheets) {
       const conflict = byId.get(`sheet:${s.number}`);
@@ -487,7 +536,7 @@ export class Merge {
         axis.order = choice === "a" ? byA : choice === "b" ? byB : run("o");
       }
     } else axis.order = run("o");
-    axis.place = new Int32Array(items.count + 1);
+    axis.place = new Int32Array(items.o.length);
     axis.order.forEach((i, k) => (axis.place[i] = k + 1));
     const limit = kind === "rows" ? MAX_ROW : MAX_COLUMN;
     axis.maps = [items.ofO, items.ofA, items.ofB].map((of, v) => {
@@ -495,6 +544,14 @@ export class Merge {
       for (let p = 1; p < of.length; p++) to[p] = of[p] ? axis.place[of[p]] : 0;
       return new AxisMap(to, this.#tail(axis, of, to, v), limit);
     }) as [AxisMap, AxisMap, AxisMap];
+    const filled = axis.order.length;
+    const blank = axis.tail.map(([i, r]) => [i, r + axis.maps[O].shift]).filter(([, p]) => p > filled && p <= limit);
+    if (!blank.length) return;
+    // Item 0 stands for the rows that no version mentions.
+    const order = new Int32Array(blank[blank.length - 1][1]);
+    order.set(axis.order);
+    for (const [i, p] of blank) order[(axis.place[i] = p) - 1] = i;
+    axis.order = order;
   }
   /** Shift of the empty rows below everything: that of the last row that nobody added or moved. */
   #tail({ items }: Axis, of: Int32Array, to: Int32Array, v: number): number {
@@ -572,24 +629,29 @@ export class Merge {
 
   // Cells --------------------------------------------------------------------------------------------
 
-  /** Walks the cells of one row of the result, in the order of the columns of the result. */
-  *row(s: SheetMerge, item: number): Generator<MergedCell> {
-    const { items: rows } = s.rows, { items: columns } = s.columns;
-    const seen = new Map<number, [number, number, number]>();
-    const places = [rows.o[item], rows.a[item], rows.b[item]], ofs = [columns.ofO, columns.ofA, columns.ofB];
+  /** The cells of one row of the result, in the order of the columns of the result. */
+  row(s: SheetMerge, item: number): MergedCell[] {
+    const { items: rows } = s.rows, { of: columns, place } = s.columns;
+    const seen: ([number, number, number] | undefined)[] = [], found: number[] = [];
+    let sorted = true;
     for (const v of [O, A, B]) {
-      const grid = s.sheets[v]?.grid, r = places[v];
+      const grid = s.sheets[v]?.grid, r = (v === O ? rows.o : v === A ? rows.a : rows.b)[item];
       if (!grid || !r || r > grid.rows) continue;
+      const of = columns[v];
       for (let k = grid.start[r]; k < grid.start[r + 1]; k++) {
-        const c = ofs[v][grid.column[k]];
-        if (!c || !s.columns.place[c]) continue;
-        let at = seen.get(c);
-        if (!at) seen.set(c, (at = [-1, -1, -1]));
+        const c = of[grid.column[k]];
+        if (!c || !place[c]) continue;
+        let at = seen[c];
+        if (!at) {
+          if (found.length && place[c] < place[found[found.length - 1]]) sorted = false;
+          seen[c] = at = [-1, -1, -1];
+          found.push(c);
+        }
         at[v] = k;
       }
     }
-    const list = [...seen.entries()].sort((p, q) => s.columns.place[p[0]] - s.columns.place[q[0]]);
-    for (const [column, at] of list) yield this.cell(s, item, column, at);
+    if (!sorted) found.sort((p, q) => place[p] - place[q]);
+    return found.map((column) => this.cell(s, item, column, seen[column]));
   }
 
   /** Decides of one cell. `at` is where each version holds it, when the caller already knows. */
@@ -622,11 +684,11 @@ export class Merge {
   formats(s: SheetMerge, cell: MergedCell): [number | undefined, number | undefined, number | undefined] {
     const { items: rows } = s.rows, { items: columns } = s.columns;
     const r = [rows.o[cell.row], rows.a[cell.row], rows.b[cell.row]], c = [columns.o[cell.column], columns.a[cell.column], columns.b[cell.column]];
-    return [O, A, B].map((v) => (s.sheets[v] && r[v] && c[v] ? formatAt(this.#home(s, v), s.sheets[v]!, cell.at[v], r[v], c[v]) : undefined)) as [number, number, number];
+    return [O, A, B].map((v) => (s.sheets[v] && r[v] && c[v] ? formatAt(this.books[this.homeOf(s, v)], s.sheets[v]!, cell.at[v], r[v], c[v]) : undefined)) as [number, number, number];
   }
-  /** Workbook that holds the sheet given to a version: the base, when that side removed the sheet. */
-  #home(s: SheetMerge, v: number): Workbook {
-    return s.sheets[v] === s.sheets[O] ? this.books[O] : this.books[v];
+  /** Version whose workbook holds the sheet given to a version: the base, when that side removed the sheet. */
+  homeOf(s: SheetMerge, v: number): number {
+    return s.sheets[v] === s.sheets[O] ? O : v;
   }
   /** Format of a cell in the result. */
   formatOf(s: SheetMerge, cell: MergedCell): number {
@@ -648,7 +710,7 @@ export class Merge {
   #confront(s: SheetMerge) {
     const { formats, formulas } = this.context;
     const { items: rows } = s.rows;
-    s.marks = new Uint8Array(rows.count + 1);
+    s.marks = new Uint8Array(rows.o.length);
     if (!s.present) return;
     const [o, a, b] = s.sheets;
     const byFormats = new Map<string, Conflict>();
@@ -718,11 +780,11 @@ export class Merge {
           filled.set(column, list);
           if (list.side === cell.content) list.rows.push(s.rows.place[item]);
         }
+        if (cell.format !== NOBODY) mark |= ROW_FORMAT;
         const [fo, fa, fb] = this.formats(s, cell);
         if (fo !== undefined && fa !== undefined && fb !== undefined) {
           if (fa !== fo) count(A, "formats");
           if (fb !== fo) count(B, "formats");
-          if (fa !== fo || fb !== fo) mark |= ROW_FORMAT;
           if (fa !== fo && fb !== fo && fa !== fb) {
             const x = formats.facets(fo), y = formats.facets(fa), z = formats.facets(fb);
             if (x.some((f, k) => y[k] !== f && z[k] !== f && y[k] !== z[k])) {
@@ -795,20 +857,34 @@ export class Merge {
         });
         return { constant: 0, formula: x.formula, version: A, slots: stretchTogether(z.slots, x.slots, y.slots) ?? x.slots };
       }
-      default: {
-        // Nobody changed it. The base speaks for both sides, unless it does not have the row.
-        const v = cell.at[O] >= 0 ? O : cell.at[A] >= 0 ? A : B;
-        return this.#take(s, cell, v);
-      }
+      // Until someone chooses, the cell stays as both sides found it.
+      case CONFLICT: return this.#take(s, cell, O);
+      default: return this.#unchanged(s, cell);
     }
+  }
+  /**
+   * Nobody changed this cell, so the base speaks. There is one subtlety: the program that moved the rows of
+   * one side may have adjusted a range in its own way, which was accepted as no change. It then counts.
+   */
+  #unchanged(s: SheetMerge, cell: MergedCell): Content {
+    const [z, x, y] = [O, A, B].map((v) => (cell.at[v] < 0 ? undefined : this.#take(s, cell, v)));
+    const first = (x ?? y ?? z)!;
+    if (first.formula === undefined || !z) return first;
+    const formula = s.sheets[O]!.grid.formulas[-s.sheets[O]!.grid.content[cell.at[O]] - 1].id;
+    const own = (v: 1 | 2, content: Content | undefined) => {
+      const across = this.across[v - 1], sheet = s.sheets[v]!;
+      if (!content || this.homeOf(s, v) === O) return false;
+      return !across.explains(across.route(s.sheets[O]!.name), formula, sheet.grid.formulas[-sheet.grid.content[cell.at[v]] - 1].id, true);
+    };
+    const a = own(A, x), b = own(B, y);
+    return a && !b ? x! : b && !a ? y! : { ...first, slots: z.slots };
   }
   #take(s: SheetMerge, cell: MergedCell, v: number): Content {
     const sheet = s.sheets[v], k = cell.at[v];
     const c = !sheet || k < 0 ? 0 : sheet.grid.content[k];
     if (c >= 0) return { constant: c, version: v };
     const formula = sheet!.grid.formulas[-c - 1];
-    const home = sheet === s.sheets[O] ? O : v;
-    const transport = this.transports[home];
+    const transport = this.transports[this.homeOf(s, v)];
     return { constant: 0, formula: formula.id, version: v, slots: transport.slots(transport.route(sheet!.name), formula.id) };
   }
   /** Reads what a person types: a number in either notation, TRUE, a formula after "=", or text. */
@@ -835,11 +911,22 @@ export class Merge {
   choiceFor(s: SheetMerge, row: number, column: number): Choice | undefined {
     return this.choices.size ? this.choices.get(`cell:${s.number}:${row}:${column}`) : undefined;
   }
+  /** Columns of a row for which something was chosen or typed. */
+  typedCells(s: SheetMerge, item: number): number[] {
+    return this.#typed.get(`${s.number}:${item}`) ?? [];
+  }
+  readonly #typed = new Map<string, number[]>();
   /** Records a choice, or forgets it. Any cell can be chosen, in conflict or not. */
   choose(id: string, choice: Choice | undefined) {
     if (choice === undefined) this.choices.delete(id);
     else this.choices.set(id, choice);
-    if (!id.startsWith("cell:") && !id.startsWith("format:") && !id.startsWith("feature:")) this.#layout();
+    if (id.startsWith("cell:")) {
+      const [, sheet, row, column] = id.split(":"), key = `${sheet}:${row}`;
+      const others = (this.#typed.get(key) ?? []).filter((c) => c !== Number(column));
+      this.#typed.set(key, choice === undefined ? others : [...others, Number(column)]);
+    }
+    if (id.startsWith("feature:")) this.#plan = undefined;
+    else if (!id.startsWith("cell:") && !id.startsWith("format:")) this.#layout();
   }
   /** Conflicts that nobody settled. Those of a row, a column or a sheet that was let go do not count. */
   get pending(): Conflict[] {

@@ -124,13 +124,14 @@ export class PackageDraft {
     for (let n = 1; ; n++) if (!this.has(`${stem}${n}${extension}`)) return `${stem}${n}${extension}`;
   }
   add(path: string, bytes: Uint8Array, contentType: string) {
+    this.#copied.delete(path);
     this.#changed.set(path, bytes);
     this.#types.set(path, contentType);
   }
-  /** Takes a part of another package without unpacking it. */
-  copy(path: string, entry: Entry, contentType: string) {
+  /** Takes a part of another package without unpacking it. Its type is needed when the path is new. */
+  copy(path: string, entry: Entry, contentType?: string) {
     this.#copied.set(path, { ...entry, name: path });
-    this.#types.set(path, contentType);
+    if (contentType !== undefined) this.#types.set(path, contentType);
   }
   remove(path: string) {
     this.#removed.add(this.original.spelling(path));
@@ -154,28 +155,48 @@ export class PackageDraft {
     this.#dropped.set(from, set.add(id));
   }
 
+  /** Relations of a part once the changes are made. */
+  #relations(path: string): { target: string; external: boolean }[] {
+    const before = this.original.has(path) || !path ? this.original.relations(path) : [];
+    return [...before.filter((r) => !this.#dropped.get(path)?.has(r.id)), ...(this.#added.get(path) ?? [])];
+  }
+  /** Removes the parts that nothing points to any more, once the sheets that used them are gone. */
+  sweep() {
+    const reach = (relations: (path: string) => { target: string; external: boolean }[]) => {
+      const seen = new Set<string>(), queue = [""];
+      while (queue.length)
+        for (const r of relations(queue.pop()!)) {
+          const path = this.original.spelling(r.target);
+          if (r.external || seen.has(path)) continue;
+          seen.add(path);
+          queue.push(path);
+        }
+      return seen;
+    };
+    const now = reach((path) => this.#relations(path));
+    for (const path of reach((p) => this.original.relations(p))) if (!now.has(path) && this.original.has(path)) this.remove(path);
+  }
+
   async finish(): Promise<{ bytes: Uint8Array; changed: string[]; added: string[]; removed: string[] }> {
     for (const from of new Set([...this.#added.keys(), ...this.#dropped.keys()])) this.#writeRelations(from);
     this.#writeTypes();
     const entries: Entry[] = [], changed: string[] = [], added: string[] = [];
     for (const [name, entry] of this.original.entries) {
       if (this.#removed.has(name)) continue;
-      const bytes = this.#changed.get(name);
-      if (!bytes) entries.push(entry);
-      else {
-        changed.push(name);
-        entries.push(await pack(name, bytes, entry.time));
-      }
+      const bytes = this.#changed.get(name), other = this.#copied.get(name);
+      if (bytes || other) changed.push(name);
+      entries.push(other ?? (bytes ? await pack(name, bytes, entry.time) : entry));
     }
     for (const [name, bytes] of this.#changed)
       if (!this.original.entries.has(name)) {
         added.push(name);
         entries.push(await pack(name, bytes));
       }
-    for (const [name, entry] of this.#copied) {
-      added.push(name);
-      entries.push(entry);
-    }
+    for (const [name, entry] of this.#copied)
+      if (!this.original.entries.has(name)) {
+        added.push(name);
+        entries.push(entry);
+      }
     return { bytes: writeZip(entries), changed, added, removed: [...this.#removed] };
   }
   #writeRelations(from: string) {

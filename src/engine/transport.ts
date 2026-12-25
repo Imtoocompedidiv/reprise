@@ -103,15 +103,17 @@ export class Transport {
 
   /**
    * Whether `there` is what `here` becomes by itself when rows, columns and sheets move. A range whose
-   * ends were moved may have been adjusted in two ways, depending on the program: both are accepted.
+   * ends were moved may have been adjusted in two ways, depending on the program: both are accepted,
+   * unless only the usual one will do.
    */
-  explains(own: SheetRoute | undefined, here: number, there: number): boolean {
+  explains(own: SheetRoute | undefined, here: number, there: number, strictly = false): boolean {
     const f = this.#formulas;
     if (f.template(here) !== f.template(there)) return false;
     const target = f.slots(there), moved = this.slots(own, here);
     const one = new Int32Array(STRIDE);
     for (let at = 0; at < target.length; at += STRIDE) {
       if (this.#equal(moved, at, target, at)) continue;
+      if (strictly) return false;
       if (target[at] !== AREA && target[at] !== ROWS && target[at] !== COLUMNS) return false;
       one.set(f.slots(here).subarray(at, at + STRIDE));
       this.#move(own, one, 0, true);
